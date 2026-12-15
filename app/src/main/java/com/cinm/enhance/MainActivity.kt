@@ -158,8 +158,14 @@ class MainActivity : Activity() {
                     report.frames.forEachIndexed { index, frame ->
                         appendLine(
                             "F${index + 1}: ${frame.width}×${frame.height} | " +
-                                "${frame.presentationTimeUs} µs | Mean Y: " +
-                                String.format(Locale.US, "%.1f", frame.meanLuma)
+                                "${frame.presentationTimeUs} µs"
+                        )
+                        appendLine(
+                            "  Mean Y: " + String.format(Locale.US, "%.1f", frame.meanLuma) +
+                                " | Laplacian variance: " +
+                                String.format(Locale.US, "%.2f", frame.laplacianVariance) +
+                                " | Mean gradient: " +
+                                String.format(Locale.US, "%.2f", frame.meanGradient)
                         )
                     }
                     appendLine()
