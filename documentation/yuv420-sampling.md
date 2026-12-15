@@ -36,3 +36,19 @@ Color conversion, color-range/primaries handling, enhancement, encoding, audio
 muxing, and export are not implemented. Android device validation remains
 necessary because vendor decoders expose different valid stride layouts and
 some decoders may not expose an output Image.
+
+
+## Row-streaming YUV-to-RGB conversion
+
+`Yuv420ColorConverter` converts canonical planar 8-bit 4:2:0 data to RGB24
+one row at a time. It supports BT.601, BT.709, and BT.2020 luma/chroma matrix
+coefficients and full or limited quantization range. It uses nearest-neighbor
+2x2 chroma reconstruction and reuses a single RGB row buffer, avoiding a
+second full-resolution RGB allocation.
+
+The caller must provide the color standard and range from reliable stream or
+decoder metadata. The converter intentionally does not guess missing metadata.
+The current implementation is a mathematical conversion stage only: transfer
+characteristics, HDR tone mapping, primaries conversion, chroma siting variants,
+and decoder metadata extraction are not yet implemented. Do not treat it as a
+complete color-managed HDR pipeline.
