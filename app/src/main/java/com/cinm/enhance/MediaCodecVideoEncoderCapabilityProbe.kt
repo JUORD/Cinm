@@ -1,7 +1,6 @@
 package com.cinm.enhance
 
 import android.media.MediaCodecList
-import android.media.MediaCodecInfo
 import java.io.IOException
 
 /** Read-only snapshot of one device encoder's advertised video capabilities. */
@@ -100,8 +99,8 @@ class MediaCodecVideoEncoderCapabilityProbe {
                         heightAlignment = video.heightAlignment,
                         minBitrate = bitrates.lower,
                         maxBitrate = bitrates.upper,
-                        minFrameRate = frameRates.lower,
-                        maxFrameRate = frameRates.upper,
+                        minFrameRate = frameRates.lower.toDouble(),
+                        maxFrameRate = frameRates.upper.toDouble(),
                         colorFormats = capabilities.colorFormats.toList(),
                         profileLevels = capabilities.profileLevels.map {
                             EncoderProfileLevel(it.profile, it.level)
