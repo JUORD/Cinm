@@ -18,7 +18,8 @@ class Yuv420ImagePlaneWriterTest {
     @Test
     fun writesIndependentPlanesWithDifferentRowAndPixelStrides() {
         val y = ByteBuffer.allocate(16)
-        val u = ByteBuffer.allocate(8)
+        // U starts at offset 2 and its last active sample is at offset 8.
+        val u = ByteBuffer.allocate(9)
         val v = ByteBuffer.allocate(8)
         y.position(1)
         u.position(2)
