@@ -33,4 +33,5 @@ android {
 dependencies {
     // Official OpenCV Android AAR from Maven Central.
     implementation("org.opencv:opencv:4.14.0")
+    testImplementation("junit:junit:4.13.2")
 }
