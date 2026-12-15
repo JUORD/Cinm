@@ -173,7 +173,7 @@ class LumaEnhancerTest {
         val expected = LumaEnhancer.resize(input, 20, 40, 10, 20, LumaResampling.LANCZOS3)
         val actual = LumaEnhancer.resizeHorizontalFirstTiled(
             input, 20, 40, 10, 20, LumaResampling.LANCZOS3,
-            tileHeight = 16, maxScratchElements = 100L
+            tileHeight = 16, maxScratchElements = 160L
         )
         assertArrayEquals(expected, actual)
         expectFailure {
