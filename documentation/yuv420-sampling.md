@@ -20,3 +20,19 @@ yet connected to MediaCodecFrameDecoder, color conversion, frame processing,
 MediaCodec encoding, audio muxing, or export. Android device validation is
 still required because vendor decoders can expose different valid stride and
 buffer layouts.
+
+
+## MediaCodec streaming integration
+
+The sampler is connected to MediaCodecFrameDecoder through `decodeYuv420Frames`.
+The decoder accepts only 8-bit `YUV_420_888` output Images, validates the three
+planes, copies each frame synchronously, and preserves its presentation
+timestamp. The Image is closed and the codec output slot is released in
+`finally` blocks, including when sampling or the consumer callback fails.
+Unsupported Image formats and unavailable output Images fail explicitly.
+The callback must not retain an unbounded number of frames.
+
+Color conversion, color-range/primaries handling, enhancement, encoding, audio
+muxing, and export are not implemented. Android device validation remains
+necessary because vendor decoders expose different valid stride layouts and
+some decoders may not expose an output Image.

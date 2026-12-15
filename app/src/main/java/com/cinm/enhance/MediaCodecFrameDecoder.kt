@@ -198,6 +198,155 @@ class MediaCodecFrameDecoder(private val context: Context) {
         }
     }
 
+    /** One full-resolution YUV420 frame copied while its decoder Image is valid. */
+    data class DecodedYuvVideoFrame(
+        val index: Int,
+        val presentationTimeUs: Long,
+        val frame: DecodedYuv420Frame
+    )
+
+    data class YuvDecodeReport(
+        val decoderName: String,
+        val mime: String,
+        val framesDecoded: Int,
+        val reachedEndOfStream: Boolean
+    )
+
+    /**
+     * Streams 8-bit YUV_420_888 frames synchronously. The callback must consume
+     * or release each frame before returning; this decoder retains no frame queue.
+     */
+    fun decodeYuv420Frames(
+        uri: Uri,
+        maxFrames: Int = 300,
+        onFrame: (DecodedYuvVideoFrame) -> Unit
+    ): YuvDecodeReport {
+        require(maxFrames in 1..10_000) { "maxFrames must be between 1 and 10000" }
+
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        try {
+            extractor.setDataSource(context, uri, null)
+            var selectedFormat: MediaFormat? = null
+            var selectedTrack = -1
+            for (index in 0 until extractor.trackCount) {
+                val trackFormat = extractor.getTrackFormat(index)
+                val trackMime = trackFormat.getString(MediaFormat.KEY_MIME) ?: continue
+                if (trackMime.startsWith("video/")) {
+                    selectedFormat = trackFormat
+                    selectedTrack = index
+                    break
+                }
+            }
+            val format = selectedFormat ?: throw IOException("No video track found")
+            val mime = format.getString(MediaFormat.KEY_MIME)
+                ?: throw IOException("Video MIME type is missing")
+            extractor.selectTrack(selectedTrack)
+            codec = MediaCodec.createDecoderByType(mime)
+            codec.configure(format, null, null, 0)
+            codec.start()
+
+            val decoderName = codec.name
+            val info = MediaCodec.BufferInfo()
+            var framesDecoded = 0
+            var inputEos = false
+            var outputEos = false
+            var iterations = 0
+
+            while (!outputEos && framesDecoded < maxFrames && iterations < 100_000) {
+                iterations++
+                if (!inputEos) {
+                    val inputIndex = codec.dequeueInputBuffer(10_000)
+                    if (inputIndex >= 0) {
+                        val inputBuffer = codec.getInputBuffer(inputIndex)
+                            ?: throw IOException("Decoder input buffer unavailable")
+                        inputBuffer.clear()
+                        val sampleSize = extractor.readSampleData(inputBuffer, 0)
+                        if (sampleSize < 0) {
+                            codec.queueInputBuffer(inputIndex, 0, 0, 0L,
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputEos = true
+                        } else {
+                            val pts = extractor.sampleTime.coerceAtLeast(0L)
+                            codec.queueInputBuffer(inputIndex, 0, sampleSize, pts, extractor.sampleFlags)
+                            extractor.advance()
+                        }
+                    }
+                }
+
+                val outputIndex = codec.dequeueOutputBuffer(info, 10_000)
+                when {
+                    outputIndex >= 0 -> {
+                        try {
+                            if (info.size > 0) {
+                                val image = codec.getOutputImage(outputIndex)
+                                    ?: throw IOException("Decoder does not expose an output Image")
+                                try {
+                                    if (image.format != android.graphics.ImageFormat.YUV_420_888) {
+                                        throw IOException(
+                                            "Unsupported decoded Image format: ${image.format}; " +
+                                                "only 8-bit YUV_420_888 is supported"
+                                        )
+                                    }
+                                    val planes = image.planes
+                                    if (planes.size < 3) {
+                                        throw IOException("YUV_420_888 image has fewer than three planes")
+                                    }
+                                    val crop = image.cropRect
+                                    val sampled = try {
+                                        Yuv420PlaneSampler.sample(
+                                            yBuffer = planes[0].buffer,
+                                            yRowStride = planes[0].rowStride,
+                                            yPixelStride = planes[0].pixelStride,
+                                            uBuffer = planes[1].buffer,
+                                            uRowStride = planes[1].rowStride,
+                                            uPixelStride = planes[1].pixelStride,
+                                            vBuffer = planes[2].buffer,
+                                            vRowStride = planes[2].rowStride,
+                                            vPixelStride = planes[2].pixelStride,
+                                            cropLeft = crop.left,
+                                            cropTop = crop.top,
+                                            cropWidth = crop.width(),
+                                            cropHeight = crop.height()
+                                        )
+                                    } catch (error: IllegalArgumentException) {
+                                        throw IOException(
+                                            "Decoded YUV420 planes have invalid strides, crop, or dimensions",
+                                            error
+                                        )
+                                    }
+                                    onFrame(DecodedYuvVideoFrame(
+                                        index = framesDecoded,
+                                        presentationTimeUs = info.presentationTimeUs,
+                                        frame = sampled
+                                    ))
+                                    framesDecoded++
+                                } finally {
+                                    image.close()
+                                }
+                            }
+                            outputEos =
+                                (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        } finally {
+                            codec.releaseOutputBuffer(outputIndex, false)
+                        }
+                    }
+                    outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        // Decoder output format can change after startup.
+                    }
+                }
+            }
+            if (iterations >= 100_000 && framesDecoded == 0) {
+                throw IOException("Decoder did not produce a YUV420 frame")
+            }
+            return YuvDecodeReport(decoderName, mime, framesDecoded, outputEos)
+        } finally {
+            try { codec?.stop() } catch (_: Exception) { }
+            try { codec?.release() } catch (_: Exception) { }
+            extractor.release()
+        }
+    }
+
     fun decodeSample(uri: Uri, maxFrames: Int = 5): DecodeReport {
         require(maxFrames in 1..30) { "maxFrames must be between 1 and 30" }
 
