@@ -97,18 +97,20 @@ class MainActivity : Activity() {
         infoView.text = "جارٍ قراءة معلومات الفيديو..."
         try {
             val extractor = MediaExtractor()
-            extractor.setDataSource(this, uri, null)
-
             var videoFormat: MediaFormat? = null
-            for (index in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(index)
-                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
-                if (mime.startsWith("video/")) {
-                    videoFormat = format
-                    break
+            try {
+                extractor.setDataSource(this, uri, null)
+                for (index in 0 until extractor.trackCount) {
+                    val format = extractor.getTrackFormat(index)
+                    val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                    if (mime.startsWith("video/")) {
+                        videoFormat = format
+                        break
+                    }
                 }
+            } finally {
+                extractor.release()
             }
-            extractor.release()
 
             val format = videoFormat
             if (format == null) {
