@@ -1,6 +1,6 @@
 package com.cinm.enhance
 
-/** One processed YUV420 frame with original timing and unchanged chroma geometry. */
+/** One processed YUV420 frame with original timing and target chroma geometry. */
 data class ProcessedYuv420VideoFrame(
     val index: Int,
     val presentationTimeUs: Long,
@@ -8,14 +8,13 @@ data class ProcessedYuv420VideoFrame(
 )
 
 /**
- * Applies the existing luma processor to a decoded YUV420 frame while preserving
- * its chroma planes. This first bridge intentionally requires unchanged dimensions:
- * resizing Y without a matching chroma resampler would misalign color.
- *
- * The result owns independent Y/U/V arrays. Only one input and one output frame
- * should be retained by a streaming caller at a time.
+ * Applies luma enhancement and resamples both chroma planes to the same target
+ * sampling grid. Each result owns independent Y/U/V arrays; only one input and
+ * one output frame should be retained by a streaming caller at a time.
  */
 object Yuv420FrameProcessor {
+    private const val MAX_FRAME_PIXELS = 16_777_216L
+
     fun process(
         index: Int,
         presentationTimeUs: Long,
@@ -26,8 +25,8 @@ object Yuv420FrameProcessor {
             "YUV frame dimensions must be positive"
         }
         val lumaCount = frame.width.toLong() * frame.height.toLong()
-        require(lumaCount <= Int.MAX_VALUE.toLong() && frame.y.size.toLong() == lumaCount) {
-            "Y plane size does not match frame dimensions"
+        require(lumaCount <= MAX_FRAME_PIXELS && frame.y.size.toLong() == lumaCount) {
+            "Y plane size does not match frame dimensions or exceeds the safe limit"
         }
         val chromaWidth = (frame.width.toLong() + 1L) / 2L
         val chromaHeight = (frame.height.toLong() + 1L) / 2L
@@ -38,10 +37,12 @@ object Yuv420FrameProcessor {
         ) {
             "U/V plane sizes do not match 4:2:0 frame dimensions"
         }
-        require(config.targetWidth == frame.width &&
-            config.targetHeight == frame.height
-        ) {
-            "YUV420 frame processing currently requires unchanged dimensions; chroma resampling is not implemented"
+        require(config.targetWidth > 0 && config.targetHeight > 0) {
+            "Target dimensions must be positive"
+        }
+        val targetPixels = config.targetWidth.toLong() * config.targetHeight.toLong()
+        require(targetPixels <= MAX_FRAME_PIXELS) {
+            "Target frame exceeds the safe pixel limit"
         }
 
         val processedLuma = LumaFrameProcessor.process(
@@ -54,15 +55,22 @@ object Yuv420FrameProcessor {
             ),
             config
         )
+        val targetU = Yuv420ChromaResampler.resize(
+            frame.u, frame.width, frame.height, config.targetWidth, config.targetHeight
+        )
+        val targetV = Yuv420ChromaResampler.resize(
+            frame.v, frame.width, frame.height, config.targetWidth, config.targetHeight
+        )
+
         return ProcessedYuv420VideoFrame(
             index = index,
             presentationTimeUs = presentationTimeUs,
             frame = DecodedYuv420Frame(
-                width = frame.width,
-                height = frame.height,
+                width = config.targetWidth,
+                height = config.targetHeight,
                 y = processedLuma.pixels,
-                u = frame.u.copyOf(),
-                v = frame.v.copyOf()
+                u = targetU,
+                v = targetV
             )
         )
     }
