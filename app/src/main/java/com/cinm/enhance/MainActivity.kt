@@ -170,13 +170,13 @@ class MainActivity : Activity() {
                         if (frame.motionMagnitude != null) {
                             appendLine(
                                 "  Motion estimate: dx=" +
-                                    String.format(Locale.US, "%.2f", frame.motionDx) +
+                                    String.format(Locale.US, "%.2f", frame.motionDx ?: 0.0) +
                                     ", dy=" +
-                                    String.format(Locale.US, "%.2f", frame.motionDy) +
+                                    String.format(Locale.US, "%.2f", frame.motionDy ?: 0.0) +
                                     ", magnitude=" +
-                                    String.format(Locale.US, "%.2f", frame.motionMagnitude) +
+                                    String.format(Locale.US, "%.2f", frame.motionMagnitude ?: 0.0) +
                                     ", matching error=" +
-                                    String.format(Locale.US, "%.1f", frame.motionSad)
+                                    String.format(Locale.US, "%.1f", frame.motionSad ?: 0.0)
                             )
                         } else {
                             appendLine("  Motion estimate: يحتاج فريماً سابقاً للمقارنة.")
@@ -187,7 +187,7 @@ class MainActivity : Activity() {
                         if (report.reachedEndOfStream) "وصل المفكك إلى نهاية الفيديو."
                         else "توقف الاختبار بعد أخذ عينة الفريمات المطلوبة."
                     )
-                    appendLine("الخطوة التالية: تحليل الحركة والحواف بين الفريمات.")
+                    appendLine("ملاحظة: تقدير الحركة الحالي Block Matching أولي، وليس Optical Flow كثيفاً.")
                 }
                 runOnUiThread { infoView.text = result }
             } catch (error: Exception) {
