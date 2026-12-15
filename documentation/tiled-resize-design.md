@@ -92,6 +92,10 @@ Do not loosen the tolerance to conceal a support-indexing or border-handling def
 11. Scratch-budget assertions, overflow guards, and allocation-failure behavior.
 12. Randomized deterministic geometries compared pixel-by-pixel against the full-frame oracle.
 
+## Current implementation status
+
+The first implementation increment adds `TiledResizeSupport`, an exact support-range calculator for destination intervals and checked `Long` scratch-element estimates. It does not yet perform tiled resampling and is not called by the production resize path. Unit tests cover full-range coverage, adjacent tile coverage, real-image boundary clipping, and scratch-budget arithmetic.
+
 ## Implementation sequence
 
 1. Extract or share sampling-support calculations without changing the existing reference implementation's behavior.
