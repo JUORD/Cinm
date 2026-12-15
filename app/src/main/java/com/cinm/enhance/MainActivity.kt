@@ -211,7 +211,10 @@ class MainActivity : Activity() {
                         if (report.reachedEndOfStream) "وصل المفكك إلى نهاية الفيديو."
                         else "توقف الاختبار بعد أخذ عينة الفريمات المطلوبة."
                     )
-                    appendLine("ملاحظة: تقدير الحركة الحالي Block Matching أولي، وليس Optical Flow كثيفاً.")
+                    appendLine(
+                        "ملاحظة: يعرض التطبيق Block Matching وFarneback كقياسين مستقلين. " +
+                            "غياب نتيجة Farneback يعني أن OpenCV لم يوفر نتيجة صالحة لهذا الزوج من الفريمات."
+                    )
                 }
                 runOnUiThread { infoView.text = result }
             } catch (error: Exception) {
