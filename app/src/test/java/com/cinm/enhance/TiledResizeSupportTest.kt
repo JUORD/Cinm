@@ -66,7 +66,7 @@ class TiledResizeSupportTest {
         expectFailure {
             TiledResizeSupport.requiredSourceRange(10, 4, 4, 1.0, LumaResampling.BICUBIC)
         }
-        expectFailure { TiledResizeSupport.scratchElements(Int.MAX_VALUE, Int.MAX_VALUE) }
+        assertEquals(Int.MAX_VALUE.toLong() * Int.MAX_VALUE.toLong(), TiledResizeSupport.scratchElements(Int.MAX_VALUE, Int.MAX_VALUE))
     }
 
     private fun expectFailure(block: () -> Unit) {
