@@ -241,6 +241,96 @@ class LumaEnhancerTest {
         }
     }
 
+
+    @Test
+    fun tiledResizeMatchesReferenceAcrossDeterministicRandomGeometries() {
+        val random = java.util.Random(602151L)
+        repeat(40) { caseIndex ->
+            val sw = 9 + random.nextInt(32)
+            val sh = 9 + random.nextInt(32)
+            val verticalFirst = caseIndex % 2 == 0
+            val tw = if (verticalFirst) sw + 1 + random.nextInt(24)
+                else maxOf(1, sw / 2)
+            val th = if (verticalFirst) maxOf(1, sh / 2)
+                else sh + 1 + random.nextInt(24)
+            val input = ByteArray(sw * sh)
+            random.nextBytes(input)
+
+            for (method in LumaResampling.values()) {
+                val expected = LumaEnhancer.resize(input, sw, sh, tw, th, method)
+                val actual = if (verticalFirst) {
+                    LumaEnhancer.resizeVerticalFirstTiled(
+                        input, sw, sh, tw, th, method,
+                        tileWidth = 3 + random.nextInt(13),
+                        tileHeight = 3 + random.nextInt(13),
+                        maxScratchElements = 1_048_576L
+                    )
+                } else {
+                    LumaEnhancer.resizeHorizontalFirstTiled(
+                        input, sw, sh, tw, th, method,
+                        tileHeight = 3 + random.nextInt(17),
+                        maxScratchElements = 1_048_576L
+                    )
+                }
+                assertEquals("case=$caseIndex dimensions=$sw x $sh -> $tw x $th",
+                    expected.size, actual.size)
+                for (pixel in expected.indices) {
+                    assertTrue(
+                        "case=$caseIndex method=$method pixel=$pixel",
+                        kotlin.math.abs((expected[pixel].toInt() and 0xff) -
+                            (actual[pixel].toInt() and 0xff)) <= 1
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun tiledResizePreservesAsymmetricFeaturesAcrossTileBoundaries() {
+        val sw = 73
+        val sh = 59
+        val input = ByteArray(sw * sh) { index ->
+            val x = index % sw
+            val y = index / sw
+            when {
+                x == 16 && y in 5..53 -> 255.toByte()
+                y == 24 && x in 4..68 -> 180.toByte()
+                x in 30..34 && y in 27..31 -> 0.toByte()
+                (x * 7 + y * 11) % 19 < 3 -> 230.toByte()
+                else -> 37.toByte()
+            }
+        }
+        val geometries = listOf(
+            intArrayOf(73, 59, 91, 43), // horizontal-first
+            intArrayOf(73, 59, 43, 91)  // vertical-first
+        )
+        for (dimensions in geometries) {
+            val tw = dimensions[2]
+            val th = dimensions[3]
+            for (method in LumaResampling.values()) {
+                val expected = LumaEnhancer.resize(input, sw, sh, tw, th, method)
+                val actual = if (tw.toLong() * sh <= sw.toLong() * th) {
+                    LumaEnhancer.resizeHorizontalFirstTiled(
+                        input, sw, sh, tw, th, method, tileHeight = 11,
+                        maxScratchElements = 1_048_576L
+                    )
+                } else {
+                    LumaEnhancer.resizeVerticalFirstTiled(
+                        input, sw, sh, tw, th, method, tileWidth = 13,
+                        tileHeight = 9, maxScratchElements = 1_048_576L
+                    )
+                }
+                for (pixel in expected.indices) {
+                    assertTrue(
+                        "geometry=$tw x $th method=$method pixel=$pixel",
+                        kotlin.math.abs((expected[pixel].toInt() and 0xff) -
+                            (actual[pixel].toInt() and 0xff)) <= 1
+                    )
+                }
+            }
+        }
+    }
+
     private fun expectFailure(block: () -> Unit) {
         try {
             block()
