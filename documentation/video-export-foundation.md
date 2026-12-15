@@ -1,9 +1,7 @@
 # Video export foundation
 
-The export foundation includes codec-independent validation, encoder
-capability inspection, explicit input-adapter selection, a flexible YUV420
-MediaCodec input adapter, a bounded encoder session, and an MPEG-4 video-track
-muxer writer. A complete audio/video export pipeline is still not implemented.
+CINM now has the codec and muxer primitives plus a bounded payload interleaver.
+A complete end-to-end audio/video export coordinator is still not implemented.
 
 ## Codec-independent export request
 
@@ -37,8 +35,9 @@ the codec.
 The session is single-thread-confined. `queueFrame` obtains an available
 input index and writes one processed YUV420 frame. If no input slot is ready,
 it returns false without consuming the source timestamp. Source presentation
-timestamps are preserved when strictly increasing; duplicates or regressions
-are advanced by one nominal frame duration. Input EOS is signaled separately.
+timestamps are preserved exactly when strictly increasing; duplicates or
+regressions are rejected to avoid shifting video relative to passthrough audio.
+Input EOS is signaled separately.
 
 `drain` dequeues at most one output event per call. On
 `INFO_OUTPUT_FORMAT_CHANGED`, the caller receives the encoder output format;
@@ -64,15 +63,8 @@ and audio is optional.
 
 Write encoded video samples with `writeVideoSample` and compressed source
 audio samples with `writeAudioSample`. Both preserve supplied presentation
-timestamps and flags; codec-configuration and empty buffers are skipped.
-The legacy `addVideoTrackAndStart` and `writeSample` methods remain available
-for video-only callers.
-
-This is the muxer-side foundation for audio passthrough, not yet a complete
-audio/video export pipeline: an audio extractor reader, interleaved scheduling
-of audio/video samples, cancellation, and end-to-end orchestration remain
-separate work. Finalize with `finish`; on failure, close the writer and treat
-the partial output as invalid.
+timestamps; empty and codec-configuration buffers are skipped. Only the
+key-frame flag is forwarded to the muxer.
 
 ## Compressed source audio reader
 
@@ -89,30 +81,32 @@ allocating unbounded memory. Encrypted samples are rejected because DRM
 decryption is not implemented. MediaExtractor sample flags are not copied
 directly into MediaCodec BufferInfo flags.
 
-The reader is streaming infrastructure only. A coordinator must still
-interleave audio samples and encoded video samples by presentation timestamp,
-register both formats before muxer startup, and handle cancellation and
-partial-file cleanup. Some MP4 muxers reject unsupported source audio MIME
-types; this must be reported rather than silently dropping audio.
+## Bounded timestamp interleaving
 
-## Presentation timestamps
+`TimestampInterleavePolicy` tracks one pending timestamp per active stream.
+It does not retain payloads. `TimestampInterleavedSampleBuffer` couples that
+policy to one pending encoded payload per stream, so the coordinator can
+retain at most one audio access unit and one encoded video sample while
+maintaining global presentation-time order.
 
-`ExportTimestampSequencer` preserves source presentation timestamps whenever
-they are strictly increasing. Duplicate or regressing values are replaced with
-the previous output timestamp plus one nominal frame duration. Negative source
-timestamps are rejected. Arithmetic overflow is surfaced rather than wrapped.
-
-This is a defensive encoder-input policy, not a frame-rate converter. It does
-not synthesize or drop frames, infer variable frame rate, or change the
-decoder's source timestamps.
+The caller offers a payload, checks `peekNext`, writes the returned sample to
+the muxer, and calls `markWritten` only after the muxer write succeeds. A
+write failure therefore does not silently discard the pending payload. An
+active stream must provide its next timestamp before the other stream can be
+safely advanced; marking a stream ended removes that lookahead requirement.
+Equal timestamps are resolved video-first. The buffer is single-thread-confined
+and does not own codecs, extractors, or the muxer.
 
 ## Remaining export stages
 
-1. Connect the streaming decoder/processor runner to this encoder session.
-2. Add audio-track passthrough and coordinated muxer startup ordering.
-3. Define cancellation, partial-file cleanup, and finalization semantics.
-4. Validate on physical devices and codecs; JVM tests cannot validate vendor
-   MediaCodec behavior.
+1. Build the Android orchestration layer that feeds processed frames to the
+   encoder while draining output and handling input backpressure.
+2. Coordinate audio extraction, encoder output, format registration, muxer
+   startup, and globally ordered writes using the bounded sample buffer.
+3. Add cancellation, decoder EOS validation, partial-file cleanup, and
+   deterministic resource ownership.
+4. Validate supported audio MIME types and real MediaCodec behavior on
+   physical devices; JVM tests cannot validate vendor codec behavior.
 
 HDR remains unsupported by the current processing path. The decoder preserves
 the transfer characteristic but does not perform transfer conversion, HDR
