@@ -31,7 +31,9 @@ private data class LumaDiagnostics(
     val mean: Double,
     val laplacianVariance: Double,
     val meanGradient: Double,
-    val sampledLuma: ByteArray
+    val sampledLuma: ByteArray,
+    val sampleWidth: Int,
+    val sampleHeight: Int
 )
 
 /**
