@@ -6,12 +6,15 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import java.nio.ByteBuffer
 
+data class EncodedAudioSample(
+    val presentationTimeUs: Long,
+    val flags: Int,
+    val data: ByteArray
+)
+
 /**
- * Writes one encoded video track to an MPEG-4 container.
- *
- * The muxer starts only after the encoder output format is available. The
- * caller must drain the encoder and deliver its format before any samples.
- * Audio tracks are intentionally not handled by this first muxer stage.
+ * Writes encoded video and optional passthrough audio tracks to an MPEG-4
+ * container. All desired tracks must be registered before start().
  */
 class MediaMuxerVideoTrackWriter(
     outputPath: String
@@ -21,45 +24,87 @@ class MediaMuxerVideoTrackWriter(
         MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
     )
     private var videoTrackIndex = -1
+    private var audioTrackIndex = -1
     private var started = false
     private var finished = false
     private var released = false
 
-    fun addVideoTrackAndStart(format: MediaFormat) {
+    fun addVideoTrack(format: MediaFormat) {
         checkUsable()
-        check(!started) { "Muxer video track has already been added" }
+        check(!started) { "Tracks cannot be added after the muxer starts" }
+        check(videoTrackIndex < 0) { "Muxer video track has already been added" }
         videoTrackIndex = muxer.addTrack(format)
+    }
+
+    fun addAudioTrack(format: MediaFormat) {
+        checkUsable()
+        check(!started) { "Tracks cannot be added after the muxer starts" }
+        check(audioTrackIndex < 0) { "Muxer audio track has already been added" }
+        audioTrackIndex = muxer.addTrack(format)
+    }
+
+    /**
+     * Starts after every desired track format is known and registered.
+     * A video track is mandatory; audio is optional.
+     */
+    fun start() {
+        checkUsable()
+        check(!started) { "Muxer has already started" }
+        check(videoTrackIndex >= 0) { "A video track is required" }
         muxer.start()
         started = true
     }
 
-    fun writeSample(sample: EncodedVideoSample) {
-        checkUsable()
+    /** Compatibility helper for video-only export. */
+    fun addVideoTrackAndStart(format: MediaFormat) {
+        addVideoTrack(format)
+        start()
+    }
+
+    fun writeVideoSample(sample: EncodedVideoSample) {
         check(started) { "Muxer must be started before writing samples" }
-        require(sample.presentationTimeUs >= 0L) {
+        check(videoTrackIndex >= 0) { "Muxer video track is unavailable" }
+        writeSample(videoTrackIndex, sample.presentationTimeUs, sample.flags, sample.data)
+    }
+
+    fun writeAudioSample(sample: EncodedAudioSample) {
+        check(started) { "Muxer must be started before writing samples" }
+        check(audioTrackIndex >= 0) { "Muxer audio track has not been added" }
+        writeSample(audioTrackIndex, sample.presentationTimeUs, sample.flags, sample.data)
+    }
+
+    /** Retained for callers of the original video-only writer API. */
+    fun writeSample(sample: EncodedVideoSample) = writeVideoSample(sample)
+
+    private fun writeSample(
+        trackIndex: Int,
+        presentationTimeUs: Long,
+        flags: Int,
+        data: ByteArray
+    ) {
+        checkUsable()
+        require(presentationTimeUs >= 0L) {
             "Encoded sample timestamp must not be negative"
         }
-        if (sample.data.isEmpty()) return
-        if ((sample.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) return
+        if (data.isEmpty()) return
+        if ((flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) return
 
-        val buffer = ByteBuffer.wrap(sample.data)
+        val buffer = ByteBuffer.wrap(data)
         val info = BufferInfo().apply {
             set(
                 0,
-                sample.data.size,
-                sample.presentationTimeUs,
-                sample.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG.inv()
+                data.size,
+                presentationTimeUs,
+                flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG.inv()
             )
         }
-        muxer.writeSampleData(videoTrackIndex, buffer, info)
+        muxer.writeSampleData(trackIndex, buffer, info)
     }
 
-    /**
-     * Finalizes the MP4 container. A video output format must have been added.
-     */
+    /** Finalizes the MP4 container. */
     fun finish() {
         checkUsable()
-        check(started) { "Cannot finalize an MP4 without a video track" }
+        check(started) { "Cannot finalize an MP4 before the muxer starts" }
         try {
             muxer.stop()
             finished = true

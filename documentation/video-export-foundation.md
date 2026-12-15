@@ -52,19 +52,27 @@ muxer and does not preserve audio. Call `close` on every terminal path. If
 input Image writing fails after an input index is dequeued, the session is
 closed; that outstanding input index must not be reused.
 
-## MPEG-4 video track
+## MPEG-4 audio/video track registration
 
 `MediaMuxerVideoTrackWriter` creates an MPEG-4 container at the requested
-output path. The caller supplies the encoder output format after
-`INFO_OUTPUT_FORMAT_CHANGED`; the writer adds the video track and starts the
-muxer only then. Encoded samples are written with their presentation timestamps.
-Codec-configuration buffers are skipped because codec-specific data belongs
-to the output format, not the media sample stream.
+output path. Register the video format received after encoder
+`INFO_OUTPUT_FORMAT_CHANGED` with `addVideoTrack`. If the source contains an
+audio track, register its extractor format with `addAudioTrack` as well.
+Call `start` only after every desired track has been registered; Android
+`MediaMuxer` does not allow adding tracks after startup. Video is mandatory
+and audio is optional.
 
-The writer finalizes the container with `stop` and releases the muxer. It is
-single-track at this stage: audio track registration and coordinated muxer
-startup are a separate stage. A muxer that fails during writing or finalization
-must be closed, and its partial output must be treated as invalid.
+Write encoded video samples with `writeVideoSample` and compressed source
+audio samples with `writeAudioSample`. Both preserve supplied presentation
+timestamps and flags; codec-configuration and empty buffers are skipped.
+The legacy `addVideoTrackAndStart` and `writeSample` methods remain available
+for video-only callers.
+
+This is the muxer-side foundation for audio passthrough, not yet a complete
+audio/video export pipeline: an audio extractor reader, interleaved scheduling
+of audio/video samples, cancellation, and end-to-end orchestration remain
+separate work. Finalize with `finish`; on failure, close the writer and treat
+the partial output as invalid.
 
 ## Presentation timestamps
 
