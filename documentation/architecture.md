@@ -27,6 +27,7 @@ Kotlin owns Android lifecycle, file access, UI, permissions, and job orchestrati
 - Decoded Y-plane sampling; each Image is closed immediately.
 - Native C++ luminance, Laplacian-variance, and mean-gradient diagnostics.
 - Adjacent-frame coarse block matching on downsampled luma samples.
+- OpenCV 4.14.0 Android AAR integration and Farneback forward/backward dense-flow diagnostics on sampled luma frames.
 - The decode test currently samples up to five frames and retains only the previous small luma sample for motion comparison.
 
 ## Planned native modules

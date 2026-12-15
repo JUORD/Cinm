@@ -19,7 +19,8 @@ data class DecodedFrameSample(
     val motionMagnitude: Double?,
     val motionSad: Double?,
     val motionValidBlocks: Int?,
-    val motionConfidence: Double?
+    val motionConfidence: Double?,
+    val denseFlow: DenseFlowDiagnostics?
 )
 
 data class DecodeReport(
@@ -121,13 +122,22 @@ class MediaCodecFrameDecoder(private val context: Context) {
                                 try {
                                     val diagnostics = analyzeImageLuma(image)
                                     val prior = previousLuma
-                                    val motion = if (
-                                        prior != null &&
+                                    val sameSize = prior != null &&
                                         previousWidth == diagnostics.sampleWidth &&
                                         previousHeight == diagnostics.sampleHeight
-                                    ) {
+                                    val motion = if (sameSize) {
                                         NativeFrameAnalyzer.analyzeMotion(
-                                            prior,
+                                            prior!!,
+                                            diagnostics.sampledLuma,
+                                            diagnostics.sampleWidth,
+                                            diagnostics.sampleHeight
+                                        )
+                                    } else {
+                                        null
+                                    }
+                                    val denseFlow = if (sameSize) {
+                                        FarnebackFlowAnalyzer.analyze(
+                                            prior!!,
                                             diagnostics.sampledLuma,
                                             diagnostics.sampleWidth,
                                             diagnostics.sampleHeight
@@ -148,7 +158,8 @@ class MediaCodecFrameDecoder(private val context: Context) {
                                             motionMagnitude = motion?.getOrNull(2),
                                             motionSad = motion?.getOrNull(3),
                                             motionValidBlocks = motion?.getOrNull(4)?.toInt(),
-                                            motionConfidence = motion?.getOrNull(5)
+                                            motionConfidence = motion?.getOrNull(5),
+                                            denseFlow = denseFlow
                                         )
                                     )
                                     previousLuma = diagnostics.sampledLuma

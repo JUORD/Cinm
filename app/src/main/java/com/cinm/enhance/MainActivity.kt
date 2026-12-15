@@ -189,6 +189,22 @@ class MainActivity : Activity() {
                         } else {
                             appendLine("  Motion estimate: يحتاج فريماً سابقاً للمقارنة.")
                         }
+                        frame.denseFlow?.let { flow ->
+                            appendLine(
+                                "  Farneback dense flow: median dx=" +
+                                    String.format(Locale.US, "%.2f", flow.medianDx) +
+                                    ", dy=" + String.format(Locale.US, "%.2f", flow.medianDy) +
+                                    ", median magnitude=" +
+                                    String.format(Locale.US, "%.2f", flow.medianMagnitude)
+                            )
+                            appendLine(
+                                "  High-motion pixels=" +
+                                    String.format(Locale.US, "%.1f%%", flow.highMotionPercent) +
+                                    ", forward/backward consistency=" +
+                                    String.format(Locale.US, "%.1f%%", flow.consistencyPercent) +
+                                    ", valid pixels=" + flow.validPixels
+                            )
+                        }
                     }
                     appendLine()
                     appendLine(

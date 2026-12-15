@@ -25,6 +25,19 @@ The confidence ratio is the fraction of sampled blocks that passed the current t
 
 This is a coarse motion diagnostic, not dense optical flow. Low-texture areas, repeated patterns, occlusions, camera motion, and large displacements can produce ambiguous vectors. The matching error must be considered alongside the estimated motion.
 
+## Farneback dense optical flow — first integration
+
+The Android app now includes the official OpenCV 4.14.0 Android AAR from Maven Central. For adjacent sampled luma frames, the CPU Farneback implementation calculates forward and backward dense flow at the existing maximum 160x90 analysis size.
+
+Current reported measurements:
+- Median horizontal and vertical flow.
+- Median flow magnitude.
+- Percentage of valid pixels above the current high-motion threshold.
+- Forward/backward consistency percentage, using a warped reverse-flow check.
+- Number of valid pixels.
+
+Forward/backward consistency is a diagnostic, not a complete occlusion mask or calibrated confidence probability. Flow is not yet used to deblur, warp, or synthesize output frames. The existing block matcher remains available as an independent baseline. If OpenCV cannot initialize or flow calculation fails, the dense-flow result is omitted rather than stopping basic decoding.
+
 ## Motion and blur analysis — planned
 
 Candidate methods:
