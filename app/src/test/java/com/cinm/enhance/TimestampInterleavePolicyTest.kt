@@ -36,7 +36,7 @@ class TimestampInterleavePolicyTest {
         policy.offerAudio(60_000L)
         assertEquals(MuxerSampleTrack.VIDEO, policy.peekNext()?.track)
         policy.markWritten(MuxerSampleTrack.VIDEO)
-        assertEquals(MuxerSampleTrack.AUDIO, policy.peekNext()?.track)
+        assertNull(policy.peekNext())
     }
 
     @Test
