@@ -21,6 +21,8 @@ class MainActivity : Activity() {
 
     private external fun nativeGetEngineStatus(): String
     private lateinit var infoView: TextView
+    private lateinit var decodeButton: Button
+    private var selectedVideoUri: Uri? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,6 +44,15 @@ class MainActivity : Activity() {
             text = "اختيار فيديو"
             setOnClickListener { openVideoPicker() }
         }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        decodeButton = Button(this).apply {
+            text = "فك أول 5 فريمات"
+            isEnabled = false
+            setOnClickListener { decodeSelectedVideo() }
+        }
+        root.addView(decodeButton, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ))
@@ -77,6 +88,8 @@ class MainActivity : Activity() {
         } catch (_: SecurityException) {
             // Some document providers grant temporary read permission only.
         }
+        selectedVideoUri = uri
+        decodeButton.isEnabled = true
         inspectVideo(uri)
     }
 
@@ -120,13 +133,52 @@ class MainActivity : Activity() {
                 appendLine("Codec: " + mime)
                 appendLine("Bitrate: " + if (bitrate > 0) (bitrate / 1000).toString() + " kbps" else "غير متوفر")
                 appendLine()
-                appendLine("الخطوة التالية: فك الفريمات وتحليل ضبابية الحركة.")
+                appendLine("اضغط «فك أول 5 فريمات» لاختبار فك الفيديو فعلياً.")
             }
         } catch (error: IOException) {
             infoView.text = "تعذر قراءة الفيديو: " + (error.localizedMessage ?: "خطأ في الملف")
         } catch (error: Exception) {
             infoView.text = "خطأ أثناء تحليل الفيديو: " + (error.localizedMessage ?: error.javaClass.simpleName)
         }
+    }
+
+    private fun decodeSelectedVideo() {
+        val uri = selectedVideoUri ?: return
+        decodeButton.isEnabled = false
+        infoView.text = "جارٍ فك الفريمات باستخدام MediaCodec..."
+        Thread {
+            try {
+                val report = MediaCodecFrameDecoder(this).decodeSample(uri, 5)
+                val result = buildString {
+                    appendLine("نجح فك الفيديو")
+                    appendLine("Decoder: " + report.decoderName)
+                    appendLine("Codec: " + report.mime)
+                    appendLine("الفريمات المستخرجة: " + report.frames.size)
+                    appendLine()
+                    report.frames.forEachIndexed { index, frame ->
+                        appendLine(
+                            "F${index + 1}: ${frame.width}×${frame.height} | " +
+                                "${frame.presentationTimeUs} µs | Mean Y: " +
+                                String.format(Locale.US, "%.1f", frame.meanLuma)
+                        )
+                    }
+                    appendLine()
+                    appendLine(
+                        if (report.reachedEndOfStream) "وصل المفكك إلى نهاية الفيديو."
+                        else "توقف الاختبار بعد أخذ عينة الفريمات المطلوبة."
+                    )
+                    appendLine("الخطوة التالية: تحليل الحركة والحواف بين الفريمات.")
+                }
+                runOnUiThread { infoView.text = result }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    infoView.text = "فشل فك الفريمات: " +
+                        (error.localizedMessage ?: error.javaClass.simpleName)
+                }
+            } finally {
+                runOnUiThread { decodeButton.isEnabled = selectedVideoUri != null }
+            }
+        }.apply { name = "CINM-FrameDecode" }.start()
     }
 
     private fun MediaFormat.getIntegerOrDefault(key: String): Int =
