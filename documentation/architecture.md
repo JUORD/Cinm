@@ -24,11 +24,12 @@ Kotlin owns Android lifecycle, file access, UI, permissions, and job orchestrati
 - Video selection through Android Storage Access Framework.
 - Basic video track metadata inspection through MediaExtractor.
 - Bounded decode sample through MediaCodec.
-- Decoded Y-plane sampling; each Image is closed immediately.
+- Stride-aware decoded Y-plane sampling that handles row padding, pixel stride, and crop origin; each Image is closed immediately.
 - Native C++ luminance, Laplacian-variance, and mean-gradient diagnostics.
 - Adjacent-frame coarse block matching on downsampled luma samples.
 - OpenCV 4.14.0 Android AAR integration and Farneback forward/backward dense-flow diagnostics on sampled luma frames.
 - The decode test currently samples up to five frames and retains only the previous small luma sample for motion comparison.
+- A pure Kotlin Y-plane sampler validates strided buffer offsets with Long arithmetic and is covered by JVM tests for padded rows, non-unit pixel stride, crop offsets, and truncated buffers.
 
 ## Planned native modules
 - core: frame types, pixel formats, shared utilities

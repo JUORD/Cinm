@@ -225,34 +225,25 @@ class MediaCodecFrameDecoder(private val context: Context) {
     private fun analyzeImageLuma(image: android.media.Image): LumaDiagnostics {
         require(image.planes.isNotEmpty()) { "Decoded image has no planes" }
         val plane = image.planes[0]
-        val buffer = plane.buffer
         val crop = image.cropRect
-        val sourceWidth = crop.width().coerceAtLeast(1)
-        val sourceHeight = crop.height().coerceAtLeast(1)
-
-        // Downsample to at most 160x90 before crossing JNI.
-        val scale = minOf(
-            1.0,
-            160.0 / sourceWidth.toDouble(),
-            90.0 / sourceHeight.toDouble()
-        )
-        val sampleWidth = (sourceWidth * scale).toInt().coerceAtLeast(3)
-        val sampleHeight = (sourceHeight * scale).toInt().coerceAtLeast(3)
-        val sampled = ByteArray(sampleWidth * sampleHeight)
-
-        for (sampleY in 0 until sampleHeight) {
-            val sourceY = crop.top +
-                (sampleY.toDouble() * sourceHeight / sampleHeight).toInt()
-            for (sampleX in 0 until sampleWidth) {
-                val sourceX = crop.left +
-                    (sampleX.toDouble() * sourceWidth / sampleWidth).toInt()
-                val offset = sourceY * plane.rowStride + sourceX * plane.pixelStride
-                if (offset < 0 || offset >= buffer.limit()) {
-                    throw IOException("Decoded luma plane has an invalid stride")
-                }
-                sampled[sampleY * sampleWidth + sampleX] = buffer.get(offset)
-            }
+        val sampledPlane = try {
+            LumaPlaneSampler.sample(
+                buffer = plane.buffer,
+                rowStride = plane.rowStride,
+                pixelStride = plane.pixelStride,
+                cropLeft = crop.left,
+                cropTop = crop.top,
+                cropWidth = crop.width().coerceAtLeast(1),
+                cropHeight = crop.height().coerceAtLeast(1),
+                maxWidth = 160,
+                maxHeight = 90
+            )
+        } catch (error: IllegalArgumentException) {
+            throw IOException("Decoded luma plane has an invalid stride or crop", error)
         }
+        val sampled = sampledPlane.pixels
+        val sampleWidth = sampledPlane.width
+        val sampleHeight = sampledPlane.height
 
         val values = NativeFrameAnalyzer.analyzeLuma(
             sampled, sampleWidth, sampleHeight
