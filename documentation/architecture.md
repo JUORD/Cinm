@@ -54,3 +54,11 @@ Connect the streaming full-resolution luma callback to a bounded frame-processin
 - No AI models or cloud upload.
 - No claim of changing recorded shutter speed.
 - No destructive overwrite of the original video.
+
+
+## First per-frame processing stage
+- `LumaFrameProcessor` applies one frame at a time, preserves frame index and presentation timestamp, and returns one processed luma buffer.
+- It uses the exact tiled resize path with an explicit scratch-element budget; it does not enqueue or retain video frames.
+- Optional unsharp masking is disabled by default and accepts explicit noise/edge parameters. It is not automatically driven by the experimental noise estimator or blur detector.
+- This is a luma-only processing stage. It does not preserve chroma, encode a video, mux audio, or export a playable enhanced file.
+- The decoder releases each MediaCodec output buffer in a `finally` block, including when the downstream callback fails.

@@ -132,51 +132,55 @@ class MediaCodecFrameDecoder(private val context: Context) {
                 val outputIndex = codec.dequeueOutputBuffer(info, 10_000)
                 when {
                     outputIndex >= 0 -> {
-                        if (info.size > 0) {
-                            val image = codec.getOutputImage(outputIndex)
-                            if (image != null) {
-                                try {
-                                    if (image.planes.isEmpty()) {
-                                        throw IOException("Decoded image has no planes")
+                        try {
+                            if (info.size > 0) {
+                                val image = codec.getOutputImage(outputIndex)
+                                if (image != null) {
+                                    try {
+                                        if (image.planes.isEmpty()) {
+                                            throw IOException("Decoded image has no planes")
+                                        }
+                                        val plane = image.planes[0]
+                                        val crop = image.cropRect
+                                        val cropWidth = crop.width()
+                                        val cropHeight = crop.height()
+                                        val frame = try {
+                                            LumaPlaneSampler.sample(
+                                                buffer = plane.buffer,
+                                                rowStride = plane.rowStride,
+                                                pixelStride = plane.pixelStride,
+                                                cropLeft = crop.left,
+                                                cropTop = crop.top,
+                                                cropWidth = cropWidth,
+                                                cropHeight = cropHeight,
+                                                maxWidth = cropWidth,
+                                                maxHeight = cropHeight
+                                            )
+                                        } catch (error: IllegalArgumentException) {
+                                            throw IOException(
+                                                "Decoded full-resolution luma plane is invalid or exceeds the memory limit",
+                                                error
+                                            )
+                                        }
+                                        onFrame(DecodedLumaFrame(
+                                            index = framesDecoded,
+                                            presentationTimeUs = info.presentationTimeUs,
+                                            width = frame.width,
+                                            height = frame.height,
+                                            pixels = frame.pixels
+                                        ))
+                                        framesDecoded++
+                                    } finally {
+                                        image.close()
                                     }
-                                    val plane = image.planes[0]
-                                    val crop = image.cropRect
-                                    val cropWidth = crop.width()
-                                    val cropHeight = crop.height()
-                                    val frame = try {
-                                        LumaPlaneSampler.sample(
-                                            buffer = plane.buffer,
-                                            rowStride = plane.rowStride,
-                                            pixelStride = plane.pixelStride,
-                                            cropLeft = crop.left,
-                                            cropTop = crop.top,
-                                            cropWidth = cropWidth,
-                                            cropHeight = cropHeight,
-                                            maxWidth = cropWidth,
-                                            maxHeight = cropHeight
-                                        )
-                                    } catch (error: IllegalArgumentException) {
-                                        throw IOException(
-                                            "Decoded full-resolution luma plane is invalid or exceeds the memory limit",
-                                            error
-                                        )
-                                    }
-                                    onFrame(DecodedLumaFrame(
-                                        index = framesDecoded,
-                                        presentationTimeUs = info.presentationTimeUs,
-                                        width = frame.width,
-                                        height = frame.height,
-                                        pixels = frame.pixels
-                                    ))
-                                    framesDecoded++
-                                } finally {
-                                    image.close()
                                 }
                             }
+                            outputEos =
+                                (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        } finally {
+                            // Release even when sampling or the downstream callback fails.
+                            codec.releaseOutputBuffer(outputIndex, false)
                         }
-                        outputEos =
-                            (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                        codec.releaseOutputBuffer(outputIndex, false)
                     }
                     outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         // Decoder output format may differ from the compressed input.
