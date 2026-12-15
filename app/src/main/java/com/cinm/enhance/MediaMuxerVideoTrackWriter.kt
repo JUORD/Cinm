@@ -95,7 +95,7 @@ class MediaMuxerVideoTrackWriter(
                 0,
                 data.size,
                 presentationTimeUs,
-                flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG.inv()
+                flags and MediaCodec.BUFFER_FLAG_KEY_FRAME
             )
         }
         muxer.writeSampleData(trackIndex, buffer, info)
