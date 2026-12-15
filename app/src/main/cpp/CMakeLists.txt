@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(cinm_native LANGUAGES CXX)
+add_library(cinm_native SHARED native-lib.cpp)
+target_compile_features(cinm_native PRIVATE cxx_std_17)
+target_compile_options(cinm_native PRIVATE -Wall -Wextra -Wpedantic)
