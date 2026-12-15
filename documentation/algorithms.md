@@ -11,10 +11,20 @@ The native analyzer currently calculates:
 
 These are diagnostic signals, not a standalone motion-blur detector. Low Laplacian variance can also result from a naturally smooth scene, defocus, low resolution, noise reduction, or compression.
 
+## Motion analysis — initial baseline implemented
+
+A coarse block-matching estimator now compares adjacent sampled luma frames:
+- 8x8 pixel blocks.
+- Search radius of 4 sampled pixels in each direction.
+- Sum of absolute differences (SAD) selects the best local displacement.
+- Reports mean horizontal/vertical displacement, mean displacement magnitude, and matching error.
+
+This is a coarse motion diagnostic, not dense optical flow. Low-texture areas, repeated patterns, occlusions, camera motion, and large displacements can produce ambiguous vectors. The matching error must be considered alongside the estimated motion.
+
 ## Motion and blur analysis — planned
 
 Candidate methods:
-- Farneback dense optical flow for an initial CPU baseline.
+- Farneback dense optical flow for a denser CPU motion field after OpenCV integration.
 - Pyramidal Lucas-Kanade for sparse point tracking.
 - Sobel gradients and Canny edges for edge structure.
 - Block matching as a secondary motion estimate.
