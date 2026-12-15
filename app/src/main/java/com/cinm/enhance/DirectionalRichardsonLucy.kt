@@ -40,11 +40,12 @@ object DirectionalRichardsonLucy {
         val angle = Math.toRadians(directionDegrees)
         val dx = cos(angle)
         val dy = sin(angle)
-        val radius = kernelLengthPixels / 2.0
-        val taps = ceil(kernelLengthPixels).toInt().coerceAtLeast(1) + 1
-        val offsets = DoubleArray(taps) { index ->
-            if (taps == 1) 0.0 else -radius + (2.0 * radius * index / (taps - 1))
-        }
+        // Use an odd, unit-spaced symmetric kernel so the center tap is
+        // aligned to the pixel grid and the PSF has an unambiguous midpoint.
+        var taps = ceil(kernelLengthPixels).toInt().coerceAtLeast(1)
+        if (taps % 2 == 0) taps++
+        val radius = (taps - 1) / 2
+        val offsets = DoubleArray(taps) { index -> (index - radius).toDouble() }
         val weights = DoubleArray(taps) { 1.0 / taps.toDouble() }
         val measured = DoubleArray(observed.size) {
             (observed[it].toInt() and 0xff).toDouble()
