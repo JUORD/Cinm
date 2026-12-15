@@ -9,17 +9,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-enum class LumaResampling {
-    BICUBIC,
-    LANCZOS3
-}
+enum class LumaResampling { BICUBIC, LANCZOS3 }
 
-/**
- * Deterministic CPU luma enhancement primitives.
- *
- * These operate on 8-bit luma only. They are not yet connected to decoded
- * video or export, and do not create genuine detail absent from the source.
- */
+/** CPU luma-only image primitives; experimental and not connected to video export. */
 object LumaEnhancer {
     private const val MAX_OUTPUT_PIXELS = 16_777_216L
 
@@ -39,29 +31,25 @@ object LumaEnhancer {
         if (targetWidth == sourceWidth && targetHeight == sourceHeight) return input.copyOf()
 
         val horizontal = DoubleArray(targetWidth * sourceHeight)
+        val scaleX = sourceWidth.toDouble() / targetWidth
         for (y in 0 until sourceHeight) {
             val rowOffset = y * sourceWidth
             val outOffset = y * targetWidth
             for (x in 0 until targetWidth) {
-                val sourceX = (x + 0.5) * sourceWidth / targetWidth - 0.5
+                val sourceX = (x + 0.5) * scaleX - 0.5
                 horizontal[outOffset + x] = sample(
-                    sourceWidth,
-                    sourceX,
-                    method,
-                    downscale = targetWidth < sourceWidth
+                    sourceWidth, sourceX, method, scaleX
                 ) { sx -> unsigned(input[rowOffset + sx]) }
             }
         }
 
         val output = ByteArray(targetWidth * targetHeight)
+        val scaleY = sourceHeight.toDouble() / targetHeight
         for (y in 0 until targetHeight) {
-            val sourceY = (y + 0.5) * sourceHeight / targetHeight - 0.5
+            val sourceY = (y + 0.5) * scaleY - 0.5
             for (x in 0 until targetWidth) {
                 val value = sample(
-                    sourceHeight,
-                    sourceY,
-                    method,
-                    downscale = targetHeight < sourceHeight
+                    sourceHeight, sourceY, method, scaleY
                 ) { sy -> horizontal[sy * targetWidth + x] }
                 output[y * targetWidth + x] = value.roundToInt().coerceIn(0, 255).toByte()
             }
@@ -69,10 +57,7 @@ object LumaEnhancer {
         return output
     }
 
-    /**
-     * Conservative unsharp mask using a 5-point local low-pass estimate.
-     * noiseSigma is a caller-supplied threshold, not an automatic estimate.
-     */
+    /** Conservative 5-point unsharp mask; thresholds are caller supplied. */
     fun sharpen(
         input: ByteArray,
         width: Int,
@@ -97,11 +82,9 @@ object LumaEnhancer {
                 val index = y * width + x
                 val center = unsigned(input[index])
                 val neighbours = (
-                    unsigned(input[index - 1]) +
-                    unsigned(input[index + 1]) +
-                    unsigned(input[index - width]) +
-                    unsigned(input[index + width])
-                ) * 0.25
+                    unsigned(input[index - 1]) + unsigned(input[index + 1]) +
+                        unsigned(input[index - width]) + unsigned(input[index + width])
+                    ) * 0.25
                 val detail = center - neighbours
                 val magnitude = abs(detail)
                 if (magnitude <= max(noiseSigma, edgeThreshold)) continue
@@ -126,32 +109,29 @@ object LumaEnhancer {
         length: Int,
         coordinate: Double,
         method: LumaResampling,
-        downscale: Boolean,
+        sourcePerOutput: Double,
         valueAt: (Int) -> Double
     ): Double {
-        val scale = if (downscale) length.toDouble() / max(1.0, ceil(length / max(1.0, length.toDouble()))) else 1.0
-        // Widen the reconstruction footprint when reducing dimensions.
-        val footprint = if (downscale) max(1.0, scale) else 1.0
-        val radius = when (method) {
-            LumaResampling.BICUBIC -> 2.0
-            LumaResampling.LANCZOS3 -> 3.0
-        } * footprint
+        // Anti-aliasing widens the low-pass reconstruction kernel only on downscale.
+        val footprint = max(1.0, sourcePerOutput)
+        val baseRadius = if (method == LumaResampling.BICUBIC) 2.0 else 3.0
+        val radius = baseRadius * footprint
         val first = max(0, floor(coordinate - radius + 1.0).toInt())
         val last = min(length - 1, ceil(coordinate + radius).toInt())
         var weighted = 0.0
         var totalWeight = 0.0
         for (index in first..last) {
             val distance = (coordinate - index) / footprint
-            val weight = when (method) {
-                LumaResampling.BICUBIC -> cubicWeight(distance)
-                LumaResampling.LANCZOS3 -> lanczos3(distance)
+            val weight = if (method == LumaResampling.BICUBIC) {
+                cubicWeight(distance)
+            } else {
+                lanczos3(distance)
             }
             weighted += valueAt(index) * weight
             totalWeight += weight
         }
-        return if (abs(totalWeight) > 1e-12) weighted / totalWeight else valueAt(
-            coordinate.roundToInt().coerceIn(0, length - 1)
-        )
+        return if (abs(totalWeight) > 1e-12) weighted / totalWeight
+        else valueAt(coordinate.roundToInt().coerceIn(0, length - 1))
     }
 
     private fun cubicWeight(x: Double): Double {
