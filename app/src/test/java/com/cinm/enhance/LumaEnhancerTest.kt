@@ -1,0 +1,76 @@
+package com.cinm.enhance
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LumaEnhancerTest {
+    @Test
+    fun sameSizeResizeReturnsIndependentCopy() {
+        val input = byteArrayOf(0, 64, 128, 255)
+        val output = LumaEnhancer.resize(input, 2, 2, 2, 2)
+        assertArrayEquals(input, output)
+        assertTrue(input !== output)
+    }
+
+    @Test
+    fun bothResamplersPreserveConstantFields() {
+        val input = ByteArray(8 * 6) { 117.toByte() }
+        for (method in LumaResampling.values()) {
+            val output = LumaEnhancer.resize(input, 8, 6, 13, 11, method)
+            assertTrue(output.all { (it.toInt() and 0xff) == 117 })
+        }
+    }
+
+    @Test
+    fun resizeProducesRequestedDimensionsAndValidRange() {
+        val input = ByteArray(5 * 4) { index -> (index * 13).toByte() }
+        for (method in LumaResampling.values()) {
+            val output = LumaEnhancer.resize(input, 5, 4, 9, 7, method)
+            assertEquals(63, output.size)
+            assertTrue(output.all { (it.toInt() and 0xff) in 0..255 })
+        }
+    }
+
+    @Test
+    fun sharpeningDoesNotChangeFlatImage() {
+        val input = ByteArray(16 * 16) { 90.toByte() }
+        assertArrayEquals(input, LumaEnhancer.sharpen(input, 16, 16))
+    }
+
+    @Test
+    fun sharpeningEnhancesAnEdgeWithoutChangingItsFlatRegions() {
+        val input = ByteArray(9 * 9) { index ->
+            if (index % 9 < 4) 40.toByte() else 180.toByte()
+        }
+        val output = LumaEnhancer.sharpen(
+            input, 9, 9, amount = 1.0, noiseSigma = 0.0, edgeThreshold = 0.0
+        )
+        assertEquals(40, output[4 * 9 + 2].toInt() and 0xff)
+        assertEquals(180, output[4 * 9 + 6].toInt() and 0xff)
+        assertTrue(output.any { (it.toInt() and 0xff) !in 40..180 })
+    }
+
+    @Test
+    fun zeroSharpenAmountIsIdentity() {
+        val input = ByteArray(7 * 7) { (it * 7).toByte() }
+        assertArrayEquals(input, LumaEnhancer.sharpen(input, 7, 7, amount = 0.0))
+    }
+
+    @Test
+    fun rejectsInvalidBuffersAndParameters() {
+        expectFailure { LumaEnhancer.resize(ByteArray(4), 2, 2, 0, 2) }
+        expectFailure { LumaEnhancer.resize(ByteArray(4), 2, 3, 4, 4) }
+        expectFailure { LumaEnhancer.sharpen(ByteArray(4), 2, 2, amount = 2.0) }
+        expectFailure { LumaEnhancer.sharpen(ByteArray(4), 2, 2, noiseSigma = -1.0) }
+    }
+
+    private fun expectFailure(block: () -> Unit) {
+        try {
+            block()
+            throw AssertionError("Expected IllegalArgumentException")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+}
