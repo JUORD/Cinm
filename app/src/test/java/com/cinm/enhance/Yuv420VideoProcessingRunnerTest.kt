@@ -13,9 +13,9 @@ class Yuv420VideoProcessingRunnerTest {
         frame = DecodedYuv420Frame(
             width = 2,
             height = 2,
-            y = byteArrayOf(10, 20, 30, 40),
-            u = byteArrayOf(90),
-            v = byteArrayOf(170)
+            y = byteArrayOf(10, 20, 30, 40).map { it.toByte() }.toByteArray(),
+            u = byteArrayOf(90.toByte()),
+            v = byteArrayOf(170.toByte())
         )
     )
 
