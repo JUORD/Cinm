@@ -219,7 +219,7 @@ class MediaCodecFrameDecoder(private val context: Context) {
     fun decodeYuv420Frames(
         uri: Uri,
         maxFrames: Int = 300,
-        onFrame: (DecodedYuvVideoFrame) -> Unit
+        onFrame: (DecodedYuvVideoFrame, YuvColorResolution) -> Unit
     ): YuvDecodeReport {
         require(maxFrames in 1..10_000) { "maxFrames must be between 1 and 10000" }
 
@@ -238,15 +238,29 @@ class MediaCodecFrameDecoder(private val context: Context) {
                     break
                 }
             }
-            val format = selectedFormat ?: throw IOException("No video track found")
-            val mime = format.getString(MediaFormat.KEY_MIME)
+            val inputFormat = selectedFormat ?: throw IOException("No video track found")
+            val mime = inputFormat.getString(MediaFormat.KEY_MIME)
                 ?: throw IOException("Video MIME type is missing")
             extractor.selectTrack(selectedTrack)
             codec = MediaCodec.createDecoderByType(mime)
-            codec.configure(format, null, null, 0)
+            codec.configure(inputFormat, null, null, 0)
             codec.start()
 
             val decoderName = codec.name
+            // Prefer the decoder's negotiated output color keys; fall back to
+            // the compressed input format only when an output key is absent.
+            val outputFormat = codec.outputFormat
+            fun colorKey(key: String): Int? =
+                if (outputFormat.containsKey(key)) outputFormat.getInteger(key)
+                else if (inputFormat.containsKey(key)) inputFormat.getInteger(key)
+                else null
+            val colorResolution = YuvColorMetadataResolver.resolve(
+                YuvColorMetadata(
+                    colorStandard = colorKey(MediaFormat.KEY_COLOR_STANDARD),
+                    colorRange = colorKey(MediaFormat.KEY_COLOR_RANGE),
+                    colorTransfer = colorKey(MediaFormat.KEY_COLOR_TRANSFER)
+                )
+            )
             val info = MediaCodec.BufferInfo()
             var framesDecoded = 0
             var inputEos = false
@@ -319,7 +333,7 @@ class MediaCodecFrameDecoder(private val context: Context) {
                                         index = framesDecoded,
                                         presentationTimeUs = info.presentationTimeUs,
                                         frame = sampled
-                                    ))
+                                    ), colorResolution)
                                     framesDecoded++
                                 } finally {
                                     image.close()
