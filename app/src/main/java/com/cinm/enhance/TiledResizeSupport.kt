@@ -40,6 +40,12 @@ internal object TiledResizeSupport {
         return Range(firstRequired, lastRequired)
     }
 
+    /** Computes a bounded tile end without overflowing Int addition. */
+    fun boundedEnd(start: Int, span: Int, limit: Int): Int {
+        require(start >= 0 && span > 0 && limit > 0 && start < limit)
+        return min(limit.toLong(), start.toLong() + span.toLong()).toInt()
+    }
+
     /** Checked element count for a tile-local Float32 intermediate. */
     fun scratchElements(firstPassOutputLength: Int, requiredSourceSpan: Int): Long {
         require(firstPassOutputLength > 0 && requiredSourceSpan > 0)

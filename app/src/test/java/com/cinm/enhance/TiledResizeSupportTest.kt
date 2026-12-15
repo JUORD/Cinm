@@ -59,6 +59,17 @@ class TiledResizeSupportTest {
     }
 
     @Test
+    fun boundedTileEndDoesNotOverflowIntAddition() {
+        assertEquals(
+            Int.MAX_VALUE,
+            TiledResizeSupport.boundedEnd(Int.MAX_VALUE - 8, Int.MAX_VALUE, Int.MAX_VALUE)
+        )
+        assertEquals(23, TiledResizeSupport.boundedEnd(7, 16, 23))
+        expectFailure { TiledResizeSupport.boundedEnd(23, 1, 23) }
+        expectFailure { TiledResizeSupport.boundedEnd(0, 0, 23) }
+    }
+
+    @Test
     fun rejectsInvalidRangesAndDimensions() {
         expectFailure {
             TiledResizeSupport.requiredSourceRange(0, 0, 1, 1.0, LumaResampling.BICUBIC)

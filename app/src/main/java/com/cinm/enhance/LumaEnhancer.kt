@@ -133,7 +133,7 @@ object LumaEnhancer {
         var yStart = 0
 
         while (yStart < targetHeight) {
-            var yEnd = min(targetHeight, yStart + tileHeight)
+            var yEnd = TiledResizeSupport.boundedEnd(yStart, tileHeight, targetHeight)
             var sourceRows = TiledResizeSupport.requiredSourceRange(
                 sourceHeight, yStart, yEnd, scaleY, method
             )
@@ -217,10 +217,10 @@ object LumaEnhancer {
         var yStart = 0
 
         while (yStart < targetHeight) {
-            var yEnd = min(targetHeight, yStart + tileHeight)
+            var yEnd = TiledResizeSupport.boundedEnd(yStart, tileHeight, targetHeight)
             var xStart = 0
             while (xStart < targetWidth) {
-                var xEnd = min(targetWidth, xStart + tileWidth)
+                var xEnd = TiledResizeSupport.boundedEnd(xStart, tileWidth, targetWidth)
                 var sourceColumns = TiledResizeSupport.requiredSourceRange(
                     sourceWidth, xStart, xEnd, scaleX, method
                 )
