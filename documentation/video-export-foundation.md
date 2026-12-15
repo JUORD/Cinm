@@ -2,8 +2,8 @@
 
 The export foundation includes codec-independent validation, encoder
 capability inspection, explicit input-adapter selection, a flexible YUV420
-MediaCodec input adapter, and a bounded encoder session that drains encoded
-samples. A complete playable-file export is still not implemented.
+MediaCodec input adapter, a bounded encoder session, and an MPEG-4 video-track
+muxer writer. A complete audio/video export pipeline is still not implemented.
 
 ## Codec-independent export request
 
@@ -45,15 +45,26 @@ are advanced by one nominal frame duration. Input EOS is signaled separately.
 this includes codec-specific data needed by a muxer. For each non-empty output
 buffer, CINM copies only the reported offset/size range before releasing the
 MediaCodec buffer, and forwards the presentation timestamp and flags. The
-caller must add the muxer track and start the muxer after receiving the output
-format, then write encoded samples. The caller must continue draining until
-output EOS is observed.
+caller must continue draining until output EOS is observed.
 
 The session owns and releases the codec. It does not own a file descriptor or
-muxer, does not mux audio, and does not create a playable file. Call
-`close` on every terminal path. If input Image writing fails after an input
-index is dequeued, the session is closed; that outstanding input index must
-not be reused.
+muxer and does not preserve audio. Call `close` on every terminal path. If
+input Image writing fails after an input index is dequeued, the session is
+closed; that outstanding input index must not be reused.
+
+## MPEG-4 video track
+
+`MediaMuxerVideoTrackWriter` creates an MPEG-4 container at the requested
+output path. The caller supplies the encoder output format after
+`INFO_OUTPUT_FORMAT_CHANGED`; the writer adds the video track and starts the
+muxer only then. Encoded samples are written with their presentation timestamps.
+Codec-configuration buffers are skipped because codec-specific data belongs
+to the output format, not the media sample stream.
+
+The writer finalizes the container with `stop` and releases the muxer. It is
+single-track at this stage: audio track registration and coordinated muxer
+startup are a separate stage. A muxer that fails during writing or finalization
+must be closed, and its partial output must be treated as invalid.
 
 ## Presentation timestamps
 
@@ -69,11 +80,9 @@ decoder's source timestamps.
 ## Remaining export stages
 
 1. Connect the streaming decoder/processor runner to this encoder session.
-2. Add MediaMuxer track creation and encoded video sample writing.
-3. Add optional audio-track passthrough with independent extractor timing,
-   track selection, and correct muxer startup ordering.
-4. Define cancellation, partial-file cleanup, and finalization semantics.
-5. Validate on physical devices and codecs; JVM tests cannot validate vendor
+2. Add audio-track passthrough and coordinated muxer startup ordering.
+3. Define cancellation, partial-file cleanup, and finalization semantics.
+4. Validate on physical devices and codecs; JVM tests cannot validate vendor
    MediaCodec behavior.
 
 HDR remains unsupported by the current processing path. The decoder preserves
