@@ -176,7 +176,13 @@ class MainActivity : Activity() {
                                     ", magnitude=" +
                                     String.format(Locale.US, "%.2f", frame.motionMagnitude ?: 0.0) +
                                     ", matching error=" +
-                                    String.format(Locale.US, "%.1f", frame.motionSad ?: 0.0)
+                                    String.format(Locale.US, "%.1f", frame.motionSad ?: 0.0) +
+                                    ", confidence=" +
+                                    String.format(
+                                        Locale.US, "%.0f%%",
+                                        (frame.motionConfidence ?: 0.0) * 100.0
+                                    ) +
+                                    ", valid blocks=" + (frame.motionValidBlocks ?: 0)
                             )
                         } else {
                             appendLine("  Motion estimate: يحتاج فريماً سابقاً للمقارنة.")
