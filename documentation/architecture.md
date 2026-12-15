@@ -19,6 +19,14 @@
 ## Native boundary
 Kotlin owns Android lifecycle, file access, UI, permissions, and job orchestration. C++ owns pixel processing and computationally intensive vision algorithms. JNI is the narrow boundary.
 
+## Implemented foundation
+- Native C++ library loaded through JNI.
+- Video selection through Android Storage Access Framework.
+- Basic video track metadata inspection through MediaExtractor.
+- Bounded decode sample through MediaCodec.
+- Decoded Y-plane mean-luma sampling; each Image is closed immediately.
+- The decode test currently samples up to five frames and does not retain the video in memory.
+
 ## Planned native modules
 - core: frame types, pixel formats, shared utilities
 - analysis: motion, blur, edges, exposure
@@ -28,10 +36,15 @@ Kotlin owns Android lifecycle, file access, UI, permissions, and job orchestrati
 - interpolation: motion-compensated frame synthesis
 - memory: bounded frame queues and reusable buffers
 
-## First milestone
-Import a video, inspect metadata, decode a small bounded sequence, estimate motion blur, visualize diagnostics, and export a report without modifying the source.
+## Next milestone
+Pass decoded frame planes into native C++ and implement measurable per-frame diagnostics:
+- luminance statistics
+- gradient/edge strength
+- local sharpness estimate
+- motion estimate between adjacent frames
+- confidence score for blur classification
 
-## Non-goals for milestone one
+## Non-goals for the first milestone
 - No AI models or cloud upload.
 - No claim of changing recorded shutter speed.
 - No destructive overwrite of the original video.
