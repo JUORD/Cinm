@@ -128,6 +128,16 @@ object LumaEnhancer {
 
         val scaleX = sourceWidth.toDouble() / targetWidth
         val scaleY = sourceHeight.toDouble() / targetHeight
+        // Preflight the largest one-row support before allocating the output buffer.
+        val minimumScratch = TiledResizeSupport.scratchElements(
+            targetWidth,
+            TiledResizeSupport.maxRequiredSourceSpan(
+                sourceHeight, targetHeight, scaleY, method
+            )
+        )
+        require(minimumScratch <= maxScratchElements &&
+            minimumScratch <= Int.MAX_VALUE.toLong()
+        ) { "Scratch budget is too small for an exact output row" }
         val output = ByteArray(outputPixels.toInt())
         var scratch = FloatArray(0)
         var yStart = 0
@@ -212,6 +222,14 @@ object LumaEnhancer {
 
         val scaleX = sourceWidth.toDouble() / targetWidth
         val scaleY = sourceHeight.toDouble() / targetHeight
+        // Any tile can be reduced to one output pixel; verify its largest exact
+        // horizontal support before allocating the output buffer.
+        val minimumScratch = TiledResizeSupport.maxRequiredSourceSpan(
+            sourceWidth, targetWidth, scaleX, method
+        ).toLong()
+        require(minimumScratch <= maxScratchElements &&
+            minimumScratch <= Int.MAX_VALUE.toLong()
+        ) { "Scratch budget is too small for an exact output pixel" }
         val output = ByteArray(outputPixels.toInt())
         var scratch = FloatArray(0)
         var yStart = 0

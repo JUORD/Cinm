@@ -59,6 +59,26 @@ class TiledResizeSupportTest {
     }
 
     @Test
+    fun maximumSupportSpanCoversEveryDestinationSample() {
+        val cases = listOf(intArrayOf(37, 19), intArrayOf(100, 7), intArrayOf(9, 41))
+        for (method in LumaResampling.values()) {
+            for (dimensions in cases) {
+                val sourceLength = dimensions[0]
+                val destinationLength = dimensions[1]
+                val scale = sourceLength.toDouble() / destinationLength
+                val expected = (0 until destinationLength).maxOf { destination ->
+                    TiledResizeSupport.requiredSourceRange(
+                        sourceLength, destination, destination + 1, scale, method
+                    ).size
+                }
+                assertEquals(expected, TiledResizeSupport.maxRequiredSourceSpan(
+                    sourceLength, destinationLength, scale, method
+                ))
+            }
+        }
+    }
+
+    @Test
     fun boundedTileEndDoesNotOverflowIntAddition() {
         assertEquals(
             Int.MAX_VALUE,

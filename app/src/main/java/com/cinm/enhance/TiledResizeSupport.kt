@@ -40,6 +40,25 @@ internal object TiledResizeSupport {
         return Range(firstRequired, lastRequired)
     }
 
+    /** Maximum exact filter-support span for any single destination sample. */
+    fun maxRequiredSourceSpan(
+        sourceLength: Int,
+        destinationLength: Int,
+        sourcePerOutput: Double,
+        method: LumaResampling
+    ): Int {
+        require(sourceLength > 0 && destinationLength > 0)
+        require(sourcePerOutput.isFinite() && sourcePerOutput > 0.0)
+        var maximum = 0
+        for (destination in 0 until destinationLength) {
+            val range = requiredSourceRange(
+                sourceLength, destination, destination + 1, sourcePerOutput, method
+            )
+            maximum = max(maximum, range.size)
+        }
+        return maximum
+    }
+
     /** Computes a bounded tile end without overflowing Int addition. */
     fun boundedEnd(start: Int, span: Int, limit: Int): Int {
         require(start >= 0 && span > 0 && limit > 0 && start < limit)
