@@ -94,3 +94,13 @@ while leaving chroma at its original sampling grid would produce misaligned
 color; chroma resampling must be implemented before resolution enhancement can
 be enabled in this YUV path. The bridge is a synchronous single-frame primitive,
 not yet a complete video runner, encoder, audio muxer, or export pipeline.
+
+
+## YUV420 video processing runner
+
+`Yuv420VideoProcessingRunner` now composes the streaming YUV decoder with the
+same-resolution YUV frame processor. It forwards each processed frame and its
+resolved color metadata synchronously to a consumer, preserves frame timing,
+reports progress, and supports callback-boundary cancellation. It does not
+retain a frame queue. The runner still does not encode, mux audio, or export a
+playable file; unresolved color metadata remains unresolved.
