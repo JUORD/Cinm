@@ -1,5 +1,7 @@
 package com.cinm.enhance
 
+import java.io.IOException
+
 /**
  * Result of one synchronous YUV420 decode -> enhance -> consume pass.
  * A null decodeReport means cancellation interrupted the decoder callback.
@@ -28,6 +30,7 @@ class Yuv420VideoProcessingRunner {
         config: LumaProcessingConfig,
         shouldCancel: () -> Boolean = { false },
         onProgress: (processedFrames: Int) -> Unit = {},
+        requireEndOfStream: Boolean = false,
         onProcessedFrame: (ProcessedYuv420VideoFrame, YuvColorResolution) -> Unit
     ): Yuv420VideoProcessingReport {
         var framesSeen = 0
@@ -47,6 +50,9 @@ class Yuv420VideoProcessingRunner {
                 onProcessedFrame(processed, colorResolution)
                 framesProcessed++
                 onProgress(framesProcessed)
+            }
+            if (requireEndOfStream && !decodeReport.reachedEndOfStream) {
+                throw IOException("Video decoding stopped before the actual end-of-stream signal")
             }
             Yuv420VideoProcessingReport(
                 framesSeen = framesSeen,

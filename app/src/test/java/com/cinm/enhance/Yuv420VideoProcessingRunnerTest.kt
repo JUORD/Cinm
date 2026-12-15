@@ -103,4 +103,43 @@ class Yuv420VideoProcessingRunnerTest {
         }
         assertTrue(propagated)
     }
+
+    @Test
+    fun completeDecodeModeRejectsFrameLimitTruncation() {
+        var rejected = false
+        try {
+            Yuv420VideoProcessingRunner().run(
+                decodeFrames = { callback ->
+                    callback(decoded(0), color)
+                    MediaCodecFrameDecoder.YuvDecodeReport(
+                        "test-decoder", "video/test", 1, false
+                    )
+                },
+                config = config,
+                requireEndOfStream = true,
+                onProcessedFrame = { _, _ -> }
+            )
+        } catch (error: java.io.IOException) {
+            rejected = error.message?.contains("end-of-stream") == true
+        }
+        assertTrue(rejected)
+    }
+
+    @Test
+    fun completeDecodeModeAcceptsActualEndOfStream() {
+        val result = Yuv420VideoProcessingRunner().run(
+            decodeFrames = { callback ->
+                callback(decoded(0), color)
+                MediaCodecFrameDecoder.YuvDecodeReport(
+                    "test-decoder", "video/test", 1, true
+                )
+            },
+            config = config,
+            requireEndOfStream = true,
+            onProcessedFrame = { _, _ -> }
+        )
+        assertEquals(1, result.framesProcessed)
+        assertTrue(result.decodeReport?.reachedEndOfStream == true)
+    }
+
 }
