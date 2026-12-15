@@ -26,10 +26,17 @@ class TimestampInterleavePolicyTest {
         policy.markWritten(MuxerSampleTrack.VIDEO)
         assertNull(policy.peekNext())
 
+        // The video stream must provide its next timestamp before audio is safe.
         policy.offerVideo(40_000L)
         assertEquals(MuxerSampleTrack.AUDIO, policy.peekNext()?.track)
         policy.markWritten(MuxerSampleTrack.AUDIO)
+
+        // Audio is still active, so it must also provide lookahead.
+        assertNull(policy.peekNext())
+        policy.offerAudio(60_000L)
         assertEquals(MuxerSampleTrack.VIDEO, policy.peekNext()?.track)
+        policy.markWritten(MuxerSampleTrack.VIDEO)
+        assertEquals(MuxerSampleTrack.AUDIO, policy.peekNext()?.track)
     }
 
     @Test
@@ -40,8 +47,16 @@ class TimestampInterleavePolicyTest {
 
         assertEquals(MuxerSampleTrack.VIDEO, policy.peekNext()?.track)
         policy.markWritten(MuxerSampleTrack.VIDEO)
+
+        // Video's next timestamp is needed before the equal-time audio is safe.
+        assertNull(policy.peekNext())
+        policy.offerVideo(60_000L)
         assertEquals(MuxerSampleTrack.AUDIO, policy.peekNext()?.track)
         policy.markWritten(MuxerSampleTrack.AUDIO)
+        policy.markAudioEndOfStream()
+
+        assertEquals(MuxerSampleOrder(MuxerSampleTrack.VIDEO, 60_000L), policy.peekNext())
+        policy.markWritten(MuxerSampleTrack.VIDEO)
         assertNull(policy.peekNext())
     }
 
