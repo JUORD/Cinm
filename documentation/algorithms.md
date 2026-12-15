@@ -38,16 +38,18 @@ Current reported measurements:
 
 Forward/backward consistency is a diagnostic, not a complete occlusion mask or calibrated confidence probability. Flow is not yet used to deblur, warp, or synthesize output frames. The existing block matcher remains available as an independent baseline. If OpenCV cannot initialize or flow calculation fails, the dense-flow result is omitted rather than stopping basic decoding.
 
-## Motion and blur analysis — planned
+## Motion and blur analysis — initial implementation
 
-Candidate methods:
-- Farneback dense optical flow for a denser CPU motion field after OpenCV integration.
-- Pyramidal Lucas-Kanade for sparse point tracking.
-- Sobel gradients and Canny edges for edge structure.
-- Block matching as a secondary motion estimate.
-- Directional blur-kernel estimation only when confidence is sufficient.
+The current pipeline reports two separate heuristic analyses for each sampled frame:
 
-A long edge or color streak is not proof of motion blur. The classifier must consider local motion, edge orientation, texture, compression artifacts, and camera motion.
+1. **Motion evidence fusion:** combines adjacent-frame Farneback flow with spatial edge coherence/density and softness measures. Its score is a heuristic agreement score, not a probability.
+2. **Directional edge-spread estimation:** analyzes the current downsampled luma frame independently. It samples edge profiles in four gradient-normal orientations (0, 45, 90, and 135 degrees), measures approximate 10%-to-90% edge transition widths, and compares perpendicular orientation populations. It reports a directional-motion candidate only when both populations have enough samples and their median spread difference and anisotropy pass provisional thresholds.
+
+The directional estimator is now connected to the MediaCodec sample decoder and its result is displayed in the analysis screen. Reported values include the estimated direction, excess edge-spread width, anisotropy ratio, and sample counts. The excess spread is **not** a recovered physical shutter duration or a confirmed blur-kernel length.
+
+Synthetic JVM tests currently cover horizontal and vertical box blur, approximately isotropic Gaussian-like softening, sharp-edge evidence, and invalid dimensions. These tests validate controlled patterns only; they do not establish accuracy on natural video, diagonal blur, camera shake, rolling-shutter distortion, or mixed object/camera motion.
+
+Both analyses are advisory diagnostics. Edge geometry, directional textures, scene content, resampling, compression, noise reduction, defocus, and camera motion can bias them. A directional candidate does not prove that a long exposure caused the blur. Thresholds remain provisional and require a labeled real-video validation set before they can drive automatic restoration.
 
 ## Initial motion-blur signal fusion — implemented, not calibrated
 
