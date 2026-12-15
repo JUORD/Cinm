@@ -9,8 +9,8 @@ class Yuv420FrameProcessorTest {
     @Test
     fun processesLumaAndPreservesIndependentChromaAndTimingAtSameSize() {
         val y = ByteArray(15) { (it * 9).toByte() }
-        val u = byteArrayOf(10, 20, 30, 40, 50, 60)
-        val v = byteArrayOf(70, 80, 90, 100, 110, 120)
+        val u = listOf(10, 20, 30, 40, 50, 60).map { it.toByte() }.toByteArray()
+        val v = listOf(70, 80, 90, 100, 110, 120).map { it.toByte() }.toByteArray()
         val input = DecodedYuv420Frame(5, 3, y, u, v)
 
         val result = Yuv420FrameProcessor.process(
