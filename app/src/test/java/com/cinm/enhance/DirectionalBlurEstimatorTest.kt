@@ -64,6 +64,22 @@ class DirectionalBlurEstimatorTest {
         }
     }
 
+
+    private fun verticalBoxBlur(input: ByteArray, width: Int, height: Int, radius: Int): ByteArray {
+        return ByteArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            var sum = 0
+            var count = 0
+            for (offset in -radius..radius) {
+                val sy = (y + offset).coerceIn(0, height - 1)
+                sum += input[sy * width + x].toInt() and 0xff
+                count++
+            }
+            (sum / count).toByte()
+        }
+    }
+
     @Test
     fun sharpCrossEdgesProvideEnoughDirectionalEvidence() {
         val result = DirectionalBlurEstimator.analyze(
@@ -96,6 +112,33 @@ class DirectionalBlurEstimatorTest {
         )
         assertEquals(0.0, result.directionDegrees!!, 0.1)
         assertTrue(result.estimatedLengthPixels!! > 0.75)
+    }
+
+    @Test
+    fun detectsVerticalDirectionalEdgeSpreadInSyntheticCross() {
+        val sharp = syntheticCrossEdges()
+        val blurred = verticalBoxBlur(sharp, 96, 96, 5)
+        val result = DirectionalBlurEstimator.analyze(blurred, 96, 96)
+
+        assertEquals(
+            BlurKernelClass.DIRECTIONAL_MOTION_CANDIDATE,
+            result.classification
+        )
+        assertEquals(90.0, result.directionDegrees!!, 0.1)
+        assertTrue(result.estimatedLengthPixels!! > 0.75)
+    }
+
+    @Test
+    fun isotropicGaussianSofteningIsNotReportedAsDirectionalMotion() {
+        val sharp = syntheticCrossEdges()
+        val softened = blur(sharp, 96, 96, 3, 3)
+        val result = DirectionalBlurEstimator.analyze(softened, 96, 96)
+
+        assertEquals(
+            BlurKernelClass.APPROXIMATELY_ISOTROPIC_SOFTENING,
+            result.classification
+        )
+        assertEquals(null, result.directionDegrees)
     }
 
 }
