@@ -80,6 +80,38 @@ class DirectionalBlurEstimatorTest {
         }
     }
 
+
+    private fun syntheticDiagonalCross(width: Int = 96, height: Int = 96): ByteArray {
+        return ByteArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            val first = x + y >= width
+            val second = x - y >= 0
+            if (first xor second) 220.toByte() else 30.toByte()
+        }
+    }
+
+    private fun diagonalBoxBlur(
+        input: ByteArray,
+        width: Int,
+        height: Int,
+        radius: Int
+    ): ByteArray {
+        return ByteArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            var sum = 0
+            var count = 0
+            for (offset in -radius..radius) {
+                val sx = (x + offset).coerceIn(0, width - 1)
+                val sy = (y + offset).coerceIn(0, height - 1)
+                sum += input[sy * width + sx].toInt() and 0xff
+                count++
+            }
+            (sum / count).toByte()
+        }
+    }
+
     @Test
     fun sharpCrossEdgesProvideEnoughDirectionalEvidence() {
         val result = DirectionalBlurEstimator.analyze(
@@ -139,6 +171,20 @@ class DirectionalBlurEstimatorTest {
             result.classification
         )
         assertEquals(null, result.directionDegrees)
+    }
+
+    @Test
+    fun detectsDiagonalDirectionalEdgeSpreadInSyntheticCross() {
+        val sharp = syntheticDiagonalCross()
+        val blurred = diagonalBoxBlur(sharp, 96, 96, 5)
+        val result = DirectionalBlurEstimator.analyze(blurred, 96, 96)
+
+        assertEquals(
+            BlurKernelClass.DIRECTIONAL_MOTION_CANDIDATE,
+            result.classification
+        )
+        assertEquals(45.0, result.directionDegrees!!, 0.1)
+        assertTrue(result.estimatedLengthPixels!! > 0.75)
     }
 
 }
