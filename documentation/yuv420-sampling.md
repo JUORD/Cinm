@@ -80,3 +80,17 @@ consumer callback.
 Missing/unknown matrix or range values remain explicitly unresolved; callers
 must not invoke the RGB converter until they have a usable resolution and a
 separate policy for the transfer characteristic.
+
+
+## Same-resolution YUV420 frame processing bridge
+
+`Yuv420FrameProcessor` now connects decoded planar YUV420 frames to the existing
+`LumaFrameProcessor`. It enhances the full-resolution Y plane and carries the
+U/V chroma planes through unchanged in geometry, while copying them into
+independent output arrays. Frame index and presentation timestamp are preserved.
+
+This bridge deliberately rejects output dimension changes. Resizing luma alone
+while leaving chroma at its original sampling grid would produce misaligned
+color; chroma resampling must be implemented before resolution enhancement can
+be enabled in this YUV path. The bridge is a synchronous single-frame primitive,
+not yet a complete video runner, encoder, audio muxer, or export pipeline.
