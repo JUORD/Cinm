@@ -17,7 +17,11 @@ A coarse block-matching estimator now compares adjacent sampled luma frames:
 - 8x8 pixel blocks.
 - Search radius of 4 sampled pixels in each direction.
 - Sum of absolute differences (SAD) selects the best local displacement.
-- Reports mean horizontal/vertical displacement, mean displacement magnitude, and matching error.
+- Rejects low-texture blocks and ambiguous matches using a best-versus-second-best uniqueness test.
+- Uses median displacement vectors to reduce the influence of outlier blocks.
+- Reports median horizontal/vertical displacement, median magnitude, mean matching error, valid block count, and a valid-block confidence ratio.
+
+The confidence ratio is the fraction of sampled blocks that passed the current texture and match-quality filters. It is not a calibrated probability that the motion estimate is correct.
 
 This is a coarse motion diagnostic, not dense optical flow. Low-texture areas, repeated patterns, occlusions, camera motion, and large displacements can produce ambiguous vectors. The matching error must be considered alongside the estimated motion.
 
