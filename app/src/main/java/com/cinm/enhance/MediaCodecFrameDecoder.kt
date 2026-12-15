@@ -17,7 +17,9 @@ data class DecodedFrameSample(
     val motionDx: Double?,
     val motionDy: Double?,
     val motionMagnitude: Double?,
-    val motionSad: Double?
+    val motionSad: Double?,
+    val motionValidBlocks: Int?,
+    val motionConfidence: Double?
 )
 
 data class DecodeReport(
@@ -144,7 +146,9 @@ class MediaCodecFrameDecoder(private val context: Context) {
                                             motionDx = motion?.getOrNull(0),
                                             motionDy = motion?.getOrNull(1),
                                             motionMagnitude = motion?.getOrNull(2),
-                                            motionSad = motion?.getOrNull(3)
+                                            motionSad = motion?.getOrNull(3),
+                                            motionValidBlocks = motion?.getOrNull(4)?.toInt(),
+                                            motionConfidence = motion?.getOrNull(5)
                                         )
                                     )
                                     previousLuma = diagnostics.sampledLuma
