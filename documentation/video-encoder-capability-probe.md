@@ -1,29 +1,21 @@
-# Encoder input buffer packing
+# Flexible YUV420 encoder Image-plane writer
 
-`Yuv420EncoderBufferPacker` is a pure, bounded packing primitive for a
-caller-owned byte-buffer input. It accepts the canonical planar Y/U/V frame
-and an explicit `Yuv420EncoderBufferLayout` containing Y stride, slice height,
-chroma stride, and chroma storage order (planar U-then-V, interleaved UV, or
-interleaved VU).
+`Yuv420ImagePlaneWriter` copies a canonical planar Y/U/V frame into three
+writable encoder input Image planes. It is designed for a MediaCodec encoder
+configured with `COLOR_FormatYUV420Flexible`, where the actual plane buffers,
+row strides, and pixel strides are obtained from `Image.Plane`.
 
-The layout is mandatory and is never inferred from frame dimensions or a
-MediaCodec color-format integer. The caller must obtain it from a verified
-codec-specific adapter after successful encoder configuration. Advertising
-a color format alone is not enough to establish row strides, slice height,
-or chroma byte order.
+The writer:
+- validates all three planes before writing any samples;
+- uses each plane's current buffer position, row stride, and pixel stride;
+- supports odd luma dimensions and ceil-divided chroma dimensions;
+- handles interleaved chroma views when U/V plane buffers expose pixel stride 2;
+- preserves ByteBuffer positions and writes without a frame-sized allocation;
+- rejects read-only, undersized, or internally inconsistent plane layouts.
 
-The packer:
-- supports odd frame dimensions using ceil(width/2) by ceil(height/2) chroma;
-- validates source plane sizes, all strides, total destination capacity, and
-  arithmetic bounds before writing;
-- writes active samples only, leaving padding bytes untouched;
-- uses absolute ByteBuffer writes relative to the destination's current
-  position, and preserves that position;
-- allocates no additional frame-sized output buffer.
-
-It does not configure/start MediaCodec, discover a codec's input layout, queue
-input buffers, or handle EOS. It must not be registered as a production
-adapter until a device-specific configuration path supplies and validates the
-layout. The next integration step is a codec adapter that configures a real
-encoder, determines a supported input layout, checks the actual input buffer
-capacity, packs a frame, and verifies encoded output on physical devices.
+This is a tested plane-copy primitive, not yet a MediaCodec encoder adapter.
+No codec is configured or started, no input Image is dequeued, and no encoded
+output is produced. A runtime adapter must still verify that the configured
+encoder actually accepts flexible YUV420 input and returns a writable
+`getInputImage(index)` with matching dimensions. Device/vendor behavior must
+be validated on physical hardware before enabling export.
