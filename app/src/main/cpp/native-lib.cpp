@@ -112,7 +112,7 @@ Java_com_cinm_enhance_NativeFrameAnalyzer_analyzeMotion(
     jint height
 ) {
     if (previousArray == nullptr || currentArray == nullptr ||
-        width < 16 || height < 16) {
+        width < 24 || height < 24) {
         return nullptr;
     }
 
@@ -135,23 +135,36 @@ Java_com_cinm_enhance_NativeFrameAnalyzer_analyzeMotion(
         const size_t index = static_cast<size_t>(y) *
                              static_cast<size_t>(width) +
                              static_cast<size_t>(x);
-        return static_cast<int>(
-            static_cast<unsigned char>(image[index])
-        );
+        return static_cast<int>(static_cast<unsigned char>(image[index]));
     };
 
+    struct MotionVector { int dx; int dy; double magnitude; double sad; };
+    std::vector<MotionVector> vectors;
     constexpr int blockSize = 8;
     constexpr int searchRadius = 4;
     constexpr int stride = 8;
-    double sumDx = 0.0;
-    double sumDy = 0.0;
-    double sumMagnitude = 0.0;
-    double sumSad = 0.0;
-    long validBlocks = 0;
+    long totalBlocks = 0;
+    double totalSad = 0.0;
 
     for (int by = searchRadius; by + blockSize + searchRadius < height; by += stride) {
         for (int bx = searchRadius; bx + blockSize + searchRadius < width; bx += stride) {
+            ++totalBlocks;
+            double sum = 0.0;
+            double sumSquared = 0.0;
+            for (int y = 0; y < blockSize; ++y) {
+                for (int x = 0; x < blockSize; ++x) {
+                    const double value = pixel(previous, bx + x, by + y);
+                    sum += value;
+                    sumSquared += value * value;
+                }
+            }
+            const double count = static_cast<double>(blockSize * blockSize);
+            const double variance = std::max(0.0, sumSquared / count - (sum / count) * (sum / count));
+            // Flat blocks do not contain enough structure for reliable matching.
+            if (variance < 18.0) continue;
+
             long bestSad = LONG_MAX;
+            long secondBestSad = LONG_MAX;
             int bestDx = 0;
             int bestDy = 0;
 
@@ -160,44 +173,94 @@ Java_com_cinm_enhance_NativeFrameAnalyzer_analyzeMotion(
                     long sad = 0;
                     for (int y = 0; y < blockSize; ++y) {
                         for (int x = 0; x < blockSize; ++x) {
-                            const int a = pixel(previous, bx + x, by + y);
-                            const int b = pixel(current, bx + x + dx, by + y + dy);
-                            sad += std::abs(a - b);
+                            sad += std::abs(
+                                pixel(previous, bx + x, by + y) -
+                                pixel(current, bx + x + dx, by + y + dy)
+                            );
                         }
                     }
                     if (sad < bestSad) {
+                        secondBestSad = bestSad;
                         bestSad = sad;
                         bestDx = dx;
                         bestDy = dy;
+                    } else if (sad < secondBestSad) {
+                        secondBestSad = sad;
                     }
                 }
             }
 
-            sumDx += static_cast<double>(bestDx);
-            sumDy += static_cast<double>(bestDy);
-            sumMagnitude += std::sqrt(
-                static_cast<double>(bestDx * bestDx + bestDy * bestDy)
-            );
-            sumSad += static_cast<double>(bestSad) /
-                      static_cast<double>(blockSize * blockSize);
-            ++validBlocks;
+            const double normalizedSad = static_cast<double>(bestSad) / count;
+            const double uniqueness = secondBestSad == LONG_MAX
+                ? 0.0
+                : static_cast<double>(secondBestSad - bestSad) /
+                  std::max(1.0, static_cast<double>(secondBestSad));
+            // Reject very poor matches and ambiguous repeated-pattern matches.
+            if (normalizedSad > 42.0 || uniqueness < 0.025) continue;
+
+            vectors.push_back({
+                bestDx,
+                bestDy,
+                std::sqrt(static_cast<double>(bestDx * bestDx + bestDy * bestDy)),
+                normalizedSad
+            });
+            totalSad += normalizedSad;
         }
     }
 
-    const double divisor = validBlocks > 0
-        ? static_cast<double>(validBlocks) : 1.0;
-    const jdouble values[5] = {
-        sumDx / divisor,
-        sumDy / divisor,
-        sumMagnitude / divisor,
-        sumSad / divisor,
-        static_cast<double>(validBlocks)
+    if (vectors.empty()) {
+        const jdouble emptyValues[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        jdoubleArray result = env->NewDoubleArray(6);
+        if (result != nullptr) env->SetDoubleArrayRegion(result, 0, 6, emptyValues);
+        return result;
+    }
+
+    std::vector<int> dxValues;
+    std::vector<int> dyValues;
+    std::vector<double> magnitudeValues;
+    dxValues.reserve(vectors.size());
+    dyValues.reserve(vectors.size());
+    magnitudeValues.reserve(vectors.size());
+    for (const auto& vector : vectors) {
+        dxValues.push_back(vector.dx);
+        dyValues.push_back(vector.dy);
+        magnitudeValues.push_back(vector.magnitude);
+    }
+    const auto medianInt = [](std::vector<int>& values) -> double {
+        const size_t middle = values.size() / 2;
+        std::nth_element(values.begin(), values.begin() + middle, values.end());
+        if (values.size() % 2 == 1) return values[middle];
+        const int upper = values[middle];
+        std::nth_element(values.begin(), values.begin() + middle - 1, values.end());
+        return (static_cast<double>(values[middle - 1]) + upper) / 2.0;
+    };
+    const auto medianDouble = [](std::vector<double>& values) -> double {
+        const size_t middle = values.size() / 2;
+        std::nth_element(values.begin(), values.begin() + middle, values.end());
+        if (values.size() % 2 == 1) return values[middle];
+        const double upper = values[middle];
+        std::nth_element(values.begin(), values.begin() + middle - 1, values.end());
+        return (values[middle - 1] + upper) / 2.0;
     };
 
-    jdoubleArray result = env->NewDoubleArray(5);
-    if (result == nullptr) {
-        return nullptr;
-    }
-    env->SetDoubleArrayRegion(result, 0, 5, values);
+    const double medianDx = medianInt(dxValues);
+    const double medianDy = medianInt(dyValues);
+    const double medianMagnitude = medianDouble(magnitudeValues);
+    const double meanSad = totalSad / static_cast<double>(vectors.size());
+    const double confidence = totalBlocks > 0
+        ? static_cast<double>(vectors.size()) / static_cast<double>(totalBlocks)
+        : 0.0;
+
+    const jdouble values[6] = {
+        medianDx,
+        medianDy,
+        medianMagnitude,
+        meanSad,
+        static_cast<double>(vectors.size()),
+        confidence
+    };
+    jdoubleArray result = env->NewDoubleArray(6);
+    if (result == nullptr) return nullptr;
+    env->SetDoubleArrayRegion(result, 0, 6, values);
     return result;
 }
