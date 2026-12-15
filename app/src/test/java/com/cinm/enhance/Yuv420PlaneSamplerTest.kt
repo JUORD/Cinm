@@ -37,15 +37,17 @@ class Yuv420PlaneSamplerTest {
     }
 
     @Test
-    fun copiesInterleavedChromaUsingPixelStrideTwo() {
+    fun copiesInterleavedChromaUsingPixelStrideTwoAndBufferPositions() {
         val y = ByteBuffer.allocate(16)
         val uv = ByteBuffer.allocate(8)
         for (i in 0 until 4) {
             uv.put(i * 2, (10 + i).toByte())
             uv.put(i * 2 + 1, (20 + i).toByte())
         }
+        val uPlane = uv.duplicate().apply { position(0) }
+        val vPlane = uv.duplicate().apply { position(1) }
 
-        val result = sample(y, 4, 1, uv, 4, 2, uv, 4, 2)
+        val result = sample(y, 4, 1, uPlane, 4, 2, vPlane, 4, 2)
 
         assertArrayEquals(byteArrayOf(10, 11, 12, 13), result.u)
         assertArrayEquals(byteArrayOf(20, 21, 22, 23), result.v)

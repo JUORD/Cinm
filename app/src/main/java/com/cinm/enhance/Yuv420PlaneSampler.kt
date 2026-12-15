@@ -13,9 +13,9 @@ data class DecodedYuv420Frame(
 
 /**
  * Copies Android YUV_420_888 planes into tightly packed planar Y/U/V arrays.
- * Plane layouts may be planar or semiplanar; rowStride and pixelStride are honored
- * independently for each plane. Chroma crop origin must be even to avoid ambiguous
- * chroma siting for odd-origin crops.
+ * Plane layouts may be planar or semiplanar; rowStride, pixelStride and each
+ * ByteBuffer's current position are honored independently. Chroma crop origin
+ * must be even to avoid ambiguous chroma siting for odd-origin crops.
  */
 internal object Yuv420PlaneSampler {
     private const val MAX_LUMA_PIXELS = 16_777_216L
@@ -86,15 +86,16 @@ internal object Yuv420PlaneSampler {
         val count = width.toLong() * height.toLong()
         require(count <= Int.MAX_VALUE.toLong()) { "Plane is too large" }
         val output = ByteArray(count.toInt())
+        val baseOffset = buffer.position().toLong()
         val limit = buffer.limit().toLong()
 
         for (y in 0 until height) {
             val sourceY = cropTop.toLong() + y.toLong()
             for (x in 0 until width) {
                 val sourceX = cropLeft.toLong() + x.toLong()
-                val offset = sourceY * rowStride.toLong() +
+                val offset = baseOffset + sourceY * rowStride.toLong() +
                     sourceX * pixelStride.toLong()
-                require(offset >= 0L && offset < limit) {
+                require(offset >= baseOffset && offset < limit) {
                     "YUV plane buffer is too small for crop and stride layout"
                 }
                 output[y * width + x] = buffer.get(offset.toInt())
