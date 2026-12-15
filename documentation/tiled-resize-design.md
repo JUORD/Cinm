@@ -2,7 +2,7 @@
 
 ## Status
 
-Design only. The production `LumaEnhancer.resize` implementation remains unchanged until a tiled implementation demonstrates parity with the existing implementation. The current full-frame implementation is the reference oracle.
+Experimental tiled implementations are being validated. The production `LumaEnhancer.resize` implementation remains unchanged; the current full-frame implementation is the reference oracle.
 
 ## Objective
 
@@ -94,7 +94,7 @@ Do not loosen the tolerance to conceal a support-indexing or border-handling def
 
 ## Current implementation status
 
-The experimental `LumaEnhancer.resizeHorizontalFirstTiled` path now performs horizontal-first row-band tiling. It computes the exact vertical support span for each destination band, reuses a Float32 scratch buffer, preserves global coordinates and reference sampling weights, and adaptively halves a band until its scratch estimate fits the caller's budget. It fails explicitly if even one output row cannot fit. The public/reference `resize` path remains unchanged. Pixel-parity tests cover both filters and tile heights 8, 16, 31, and 64 on deterministic geometries; a scratch-budget test verifies bounded operation and explicit failure. This is still experimental: vertical-first tiling, broader randomized geometry coverage, profiling, and natural-image validation remain outstanding.
+The experimental `resizeHorizontalFirstTiled` path performs horizontal-first row-band tiling. The experimental `resizeVerticalFirstTiled` path performs vertical-first rectangular tiling: it computes the exact source-column support for each destination tile, reuses Float32 scratch, preserves global coordinates and reference weights, and adaptively splits tile rows or columns until the caller's budget is met. Both fail explicitly when the budget cannot hold the exact support for a single output pixel. The public/reference `resize` path remains unchanged. Deterministic parity tests cover both filters, multiple tile dimensions, and scratch-budget rejection. Both paths remain experimental; broader randomized geometry coverage, profiling, and natural-image validation remain outstanding.
 
 ## Implementation sequence
 

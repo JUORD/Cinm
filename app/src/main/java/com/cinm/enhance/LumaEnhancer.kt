@@ -181,6 +181,108 @@ object LumaEnhancer {
         return output
     }
 
+    /**
+     * Experimental vertical-first tiled resize. The reference resize() remains unchanged.
+     * Scratch stores only the source columns required by the horizontal second pass
+     * for the current destination tile, across the tile's output rows.
+     */
+    fun resizeVerticalFirstTiled(
+        input: ByteArray,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        targetWidth: Int,
+        targetHeight: Int,
+        method: LumaResampling = LumaResampling.LANCZOS3,
+        tileWidth: Int = 16,
+        tileHeight: Int = 16,
+        maxScratchElements: Long = 1_048_576L
+    ): ByteArray {
+        validateInput(input, sourceWidth, sourceHeight)
+        require(targetWidth > 0 && targetHeight > 0)
+        require(tileWidth > 0 && tileHeight > 0)
+        require(maxScratchElements > 0L)
+        val outputPixels = targetWidth.toLong() * targetHeight.toLong()
+        require(outputPixels <= MAX_OUTPUT_PIXELS) { "Target image exceeds the safe output pixel limit" }
+        val horizontalFirstPixels = targetWidth.toLong() * sourceHeight.toLong()
+        val verticalFirstPixels = sourceWidth.toLong() * targetHeight.toLong()
+        require(verticalFirstPixels < horizontalFirstPixels) {
+            "Vertical-first tiled path is not the selected reference pass order"
+        }
+        if (targetWidth == sourceWidth && targetHeight == sourceHeight) return input.copyOf()
+
+        val scaleX = sourceWidth.toDouble() / targetWidth
+        val scaleY = sourceHeight.toDouble() / targetHeight
+        val output = ByteArray(outputPixels.toInt())
+        var scratch = FloatArray(0)
+        var yStart = 0
+
+        while (yStart < targetHeight) {
+            var yEnd = min(targetHeight, yStart + tileHeight)
+            var xStart = 0
+            while (xStart < targetWidth) {
+                var xEnd = min(targetWidth, xStart + tileWidth)
+                var sourceColumns = TiledResizeSupport.requiredSourceRange(
+                    sourceWidth, xStart, xEnd, scaleX, method
+                )
+                var requiredElements = TiledResizeSupport.scratchElements(
+                    yEnd - yStart, sourceColumns.size
+                )
+                while (requiredElements > maxScratchElements &&
+                    (yEnd - yStart > 1 || xEnd - xStart > 1)
+                ) {
+                    val tileRows = yEnd - yStart
+                    val tileColumns = xEnd - xStart
+                    if (tileRows >= tileColumns && tileRows > 1) {
+                        yEnd = yStart + tileRows / 2
+                    } else if (tileColumns > 1) {
+                        xEnd = xStart + tileColumns / 2
+                    } else {
+                        yEnd = yStart + tileRows / 2
+                    }
+                    sourceColumns = TiledResizeSupport.requiredSourceRange(
+                        sourceWidth, xStart, xEnd, scaleX, method
+                    )
+                    requiredElements = TiledResizeSupport.scratchElements(
+                        yEnd - yStart, sourceColumns.size
+                    )
+                }
+                require(requiredElements <= maxScratchElements &&
+                    requiredElements <= Int.MAX_VALUE.toLong()
+                ) { "Scratch budget is too small for one exact output pixel" }
+                if (scratch.size < requiredElements.toInt()) {
+                    scratch = FloatArray(requiredElements.toInt())
+                }
+
+                // First pass: vertical resampling for tile rows and required source columns.
+                for (localX in 0 until sourceColumns.size) {
+                    val sourceX = sourceColumns.first + localX
+                    for (y in yStart until yEnd) {
+                        val sourceY = (y + 0.5) * scaleY - 0.5
+                        scratch[(y - yStart) * sourceColumns.size + localX] = sample(
+                            sourceHeight, sourceY, method, scaleY
+                        ) { sy -> unsigned(input[sy * sourceWidth + sourceX]) }.toFloat()
+                    }
+                }
+
+                // Second pass: horizontal sampling uses global source-column coordinates.
+                for (y in yStart until yEnd) {
+                    val scratchRowOffset = (y - yStart) * sourceColumns.size
+                    val outputOffset = y * targetWidth
+                    for (x in xStart until xEnd) {
+                        val sourceX = (x + 0.5) * scaleX - 0.5
+                        val value = sample(
+                            sourceWidth, sourceX, method, scaleX
+                        ) { sx -> scratch[scratchRowOffset + sx - sourceColumns.first].toDouble() }
+                        output[outputOffset + x] = value.roundToInt().coerceIn(0, 255).toByte()
+                    }
+                }
+                xStart = xEnd
+            }
+            yStart = yEnd
+        }
+        return output
+    }
+
     /** Conservative 5-point unsharp mask; thresholds are caller supplied. */
     fun sharpen(
         input: ByteArray,

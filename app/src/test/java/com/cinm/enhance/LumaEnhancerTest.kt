@@ -184,6 +184,61 @@ class LumaEnhancerTest {
         }
     }
 
+    @Test
+    fun verticalFirstTiledMatchesReferenceForTileSizesAndFilters() {
+        val cases = listOf(
+            intArrayOf(29, 37, 23, 43),
+            intArrayOf(41, 53, 23, 27),
+            intArrayOf(47, 31, 19, 35),
+            intArrayOf(48, 64, 32, 64)
+        )
+        val random = java.util.Random(91827L)
+        for (dimensions in cases) {
+            val sw = dimensions[0]
+            val sh = dimensions[1]
+            val tw = dimensions[2]
+            val th = dimensions[3]
+            if (sw.toLong() * th.toLong() >= tw.toLong() * sh.toLong()) continue
+            val input = ByteArray(sw * sh)
+            random.nextBytes(input)
+            for (method in LumaResampling.values()) {
+                val expected = LumaEnhancer.resize(input, sw, sh, tw, th, method)
+                for (tileWidth in listOf(7, 16, 31, 64)) {
+                    for (tileHeight in listOf(5, 13, 32, 64)) {
+                        val actual = LumaEnhancer.resizeVerticalFirstTiled(
+                            input, sw, sh, tw, th, method, tileWidth, tileHeight, 1_048_576L
+                        )
+                        assertEquals(expected.size, actual.size)
+                        for (i in expected.indices) {
+                            assertTrue(
+                                "pixel $i differs for $sw x $sh -> $tw x $th, $method, tile $tileWidth x $tileHeight",
+                                kotlin.math.abs((expected[i].toInt() and 0xff) -
+                                    (actual[i].toInt() and 0xff)) <= 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun verticalFirstTiledAdaptsToScratchBudgetAndRejectsImpossibleBudget() {
+        val input = ByteArray(48 * 64) { (it * 29).toByte() }
+        val expected = LumaEnhancer.resize(input, 48, 64, 32, 64, LumaResampling.LANCZOS3)
+        val actual = LumaEnhancer.resizeVerticalFirstTiled(
+            input, 48, 64, 32, 64, LumaResampling.LANCZOS3,
+            tileWidth = 32, tileHeight = 64, maxScratchElements = 160L
+        )
+        assertArrayEquals(expected, actual)
+        expectFailure {
+            LumaEnhancer.resizeVerticalFirstTiled(
+                input, 48, 64, 32, 64, LumaResampling.LANCZOS3,
+                tileWidth = 32, tileHeight = 64, maxScratchElements = 1L
+            )
+        }
+    }
+
     private fun expectFailure(block: () -> Unit) {
         try {
             block()
