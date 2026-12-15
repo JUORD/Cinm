@@ -11,7 +11,9 @@ data class DecodedFrameSample(
     val presentationTimeUs: Long,
     val width: Int,
     val height: Int,
-    val meanLuma: Double
+    val meanLuma: Double,
+    val laplacianVariance: Double,
+    val meanGradient: Double
 )
 
 data class DecodeReport(
@@ -21,9 +23,15 @@ data class DecodeReport(
     val reachedEndOfStream: Boolean
 )
 
+private data class LumaDiagnostics(
+    val mean: Double,
+    val laplacianVariance: Double,
+    val meanGradient: Double
+)
+
 /**
  * Decodes a small bounded sample using Android MediaCodec.
- * Images are inspected and closed immediately; the whole video is never retained in RAM.
+ * Images are sampled and closed immediately; the whole video is never retained in RAM.
  */
 class MediaCodecFrameDecoder(private val context: Context) {
 
@@ -38,7 +46,6 @@ class MediaCodecFrameDecoder(private val context: Context) {
 
             var selectedFormat: MediaFormat? = null
             var selectedTrack = -1
-
             for (index in 0 until extractor.trackCount) {
                 val format = extractor.getTrackFormat(index)
                 val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
@@ -74,8 +81,8 @@ class MediaCodecFrameDecoder(private val context: Context) {
                         val inputBuffer = codec.getInputBuffer(inputIndex)
                             ?: throw IOException("Decoder input buffer unavailable")
                         inputBuffer.clear()
-
                         val sampleSize = extractor.readSampleData(inputBuffer, 0)
+
                         if (sampleSize < 0) {
                             codec.queueInputBuffer(
                                 inputIndex, 0, 0, 0L,
@@ -84,9 +91,9 @@ class MediaCodecFrameDecoder(private val context: Context) {
                             inputEos = true
                         } else {
                             val presentationTimeUs = extractor.sampleTime.coerceAtLeast(0L)
-                            val flags = extractor.sampleFlags
                             codec.queueInputBuffer(
-                                inputIndex, 0, sampleSize, presentationTimeUs, flags
+                                inputIndex, 0, sampleSize, presentationTimeUs,
+                                extractor.sampleFlags
                             )
                             extractor.advance()
                         }
@@ -100,12 +107,15 @@ class MediaCodecFrameDecoder(private val context: Context) {
                             val image = codec.getOutputImage(outputIndex)
                             if (image != null) {
                                 try {
+                                    val diagnostics = analyzeImageLuma(image)
                                     samples.add(
                                         DecodedFrameSample(
                                             presentationTimeUs = info.presentationTimeUs,
                                             width = image.width,
                                             height = image.height,
-                                            meanLuma = calculateMeanLuma(image)
+                                            meanLuma = diagnostics.mean,
+                                            laplacianVariance = diagnostics.laplacianVariance,
+                                            meanGradient = diagnostics.meanGradient
                                         )
                                     )
                                 } finally {
@@ -113,13 +123,12 @@ class MediaCodecFrameDecoder(private val context: Context) {
                                 }
                             }
                         }
-
                         outputEos =
                             (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                         codec.releaseOutputBuffer(outputIndex, false)
                     }
                     outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        // The decoder may report its actual output format here.
+                        // Decoder output format may differ from the compressed input format.
                     }
                 }
             }
@@ -149,36 +158,44 @@ class MediaCodecFrameDecoder(private val context: Context) {
         }
     }
 
-    private fun calculateMeanLuma(image: android.media.Image): Double {
+    private fun analyzeImageLuma(image: android.media.Image): LumaDiagnostics {
         require(image.planes.isNotEmpty()) { "Decoded image has no planes" }
         val plane = image.planes[0]
         val buffer = plane.buffer
-        val rowStride = plane.rowStride
-        val pixelStride = plane.pixelStride
         val crop = image.cropRect
+        val sourceWidth = crop.width().coerceAtLeast(1)
+        val sourceHeight = crop.height().coerceAtLeast(1)
 
-        val width = crop.width().coerceAtLeast(1)
-        val height = crop.height().coerceAtLeast(1)
-        val targetSamples = 4096
-        val step = kotlin.math.sqrt(
-            (width.toDouble() * height.toDouble()) / targetSamples
-        ).toInt().coerceAtLeast(1)
+        // Downsample to at most 160x90 before crossing JNI.
+        val scale = minOf(
+            1.0,
+            160.0 / sourceWidth.toDouble(),
+            90.0 / sourceHeight.toDouble()
+        )
+        val sampleWidth = (sourceWidth * scale).toInt().coerceAtLeast(3)
+        val sampleHeight = (sourceHeight * scale).toInt().coerceAtLeast(3)
+        val sampled = ByteArray(sampleWidth * sampleHeight)
 
-        var total = 0L
-        var count = 0L
-        var y = crop.top
-        while (y < crop.bottom) {
-            var x = crop.left
-            while (x < crop.right) {
-                val offset = y * rowStride + x * pixelStride
-                if (offset >= 0 && offset < buffer.limit()) {
-                    total += (buffer.get(offset).toInt() and 0xFF)
-                    count++
+        for (sampleY in 0 until sampleHeight) {
+            val sourceY = crop.top +
+                (sampleY.toDouble() * sourceHeight / sampleHeight).toInt()
+            for (sampleX in 0 until sampleWidth) {
+                val sourceX = crop.left +
+                    (sampleX.toDouble() * sourceWidth / sampleWidth).toInt()
+                val offset = sourceY * plane.rowStride + sourceX * plane.pixelStride
+                if (offset < 0 || offset >= buffer.limit()) {
+                    throw IOException("Decoded luma plane has an invalid stride")
                 }
-                x += step
+                sampled[sampleY * sampleWidth + sampleX] = buffer.get(offset)
             }
-            y += step
         }
-        return if (count == 0L) 0.0 else total.toDouble() / count.toDouble()
+
+        val values = NativeFrameAnalyzer.analyzeLuma(
+            sampled, sampleWidth, sampleHeight
+        )
+        if (values.size < 3) {
+            throw IOException("Native frame diagnostics returned incomplete data")
+        }
+        return LumaDiagnostics(values[0], values[1], values[2])
     }
 }
