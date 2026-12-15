@@ -75,6 +75,27 @@ class EncoderInputFormatPolicyTest {
     }
 
     @Test
+    fun selectsRegisteredFlexibleImageAdapterWhenCodecAdvertisesIt() {
+        val registered = EncoderInputAdapterRegistry.available()
+        val flexibleAdapter = registered.single()
+
+        assertEquals("mediacodec-flexible-yuv420-image", flexibleAdapter.id)
+        assertEquals(flexible, flexibleAdapter.colorFormat)
+
+        val result = EncoderInputFormatPolicy.select(
+            snapshot(colorFormats = listOf(flexible)),
+            config,
+            registered,
+            listOf(flexible)
+        )
+
+        assertEquals(
+            EncoderInputFormatDecision.Selected(flexibleAdapter),
+            result
+        )
+    }
+
+    @Test
     fun rejectsAdapterFormatNotAdvertisedByCodec() {
         val adapter = EncoderInputAdapterDescriptor("planar-writer", planar)
 

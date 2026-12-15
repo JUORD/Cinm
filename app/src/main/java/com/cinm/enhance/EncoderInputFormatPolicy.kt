@@ -36,9 +36,10 @@ sealed interface EncoderInputFormatDecision {
  * Selects only an exact color-format match between the codec snapshot and a
  * concrete CINM adapter. Preference order is explicit and deterministic.
  *
- * The policy intentionally does not infer planar/semiplanar layouts from
- * COLOR_FormatYUV420Flexible. Flexible input requires an Image-based adapter,
- * which must be registered separately once implemented and tested.
+ * Flexible YUV420 is selectable only because the Image-based adapter is now
+ * implemented and explicitly exposed by [EncoderInputAdapterRegistry].
+ * Runtime Image availability and plane compatibility must still be checked
+ * by that adapter for each configured encoder instance.
  */
 object EncoderInputFormatPolicy {
 

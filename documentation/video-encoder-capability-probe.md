@@ -35,13 +35,19 @@ the outstanding input index. The adapter does not configure, start, stop, or
 release the codec, drain encoded output, create a muxer, preserve audio, or
 write an export file.
 
-## Selection and limits
+## Adapter registration and selection
 
-Register `MediaCodecYuv420ImageInputAdapter.descriptor` with
-`EncoderInputFormatPolicy` only when the codec snapshot advertises the
-matching flexible YUV420 color format. A capability advertisement is not a
-runtime guarantee: a null or incompatible input Image is a hard rejection
-for that encoder instance.
+`EncoderInputAdapterRegistry.available()` is the explicit production list
+of implemented encoder input writers. It currently exposes
+`MediaCodecYuv420ImageInputAdapter.descriptor` for
+`COLOR_FormatYUV420Flexible`. The format policy can select it only when
+the codec snapshot advertises the same color format and the requested codec
+configuration is confirmed supported.
+
+A capability advertisement is not a runtime guarantee: a null or
+incompatible input Image is a hard rejection for that encoder instance.
+The registry must be updated whenever another fully implemented writer is
+added; do not infer support from codec color-format constants alone.
 
 The existing writer validates all three planes before copying, honors
 independent row/pixel strides and buffer positions, and supports odd frame
