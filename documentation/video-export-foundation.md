@@ -74,6 +74,27 @@ of audio/video samples, cancellation, and end-to-end orchestration remain
 separate work. Finalize with `finish`; on failure, close the writer and treat
 the partial output as invalid.
 
+## Compressed source audio reader
+
+`MediaExtractorAudioTrackReader` selects the first source audio track and
+exposes its `MediaFormat` for muxer registration. `readNext` copies one
+compressed access unit at a time, returns its source presentation timestamp,
+and advances the extractor. It does not decode or re-encode audio, so the
+source audio codec must be supported by the target MP4 muxer.
+
+The sample buffer is bounded (16 MiB maximum by default). The reader uses
+`KEY_MAX_INPUT_SIZE` when present and otherwise uses a 1 MiB initial bound.
+Inputs declaring a larger sample size are rejected explicitly rather than
+allocating unbounded memory. Encrypted samples are rejected because DRM
+decryption is not implemented. MediaExtractor sample flags are not copied
+directly into MediaCodec BufferInfo flags.
+
+The reader is streaming infrastructure only. A coordinator must still
+interleave audio samples and encoded video samples by presentation timestamp,
+register both formats before muxer startup, and handle cancellation and
+partial-file cleanup. Some MP4 muxers reject unsupported source audio MIME
+types; this must be reported rather than silently dropping audio.
+
 ## Presentation timestamps
 
 `ExportTimestampSequencer` preserves source presentation timestamps whenever
