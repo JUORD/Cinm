@@ -128,6 +128,62 @@ class LumaEnhancerTest {
         }
     }
 
+
+    @Test
+    fun horizontalFirstTiledMatchesReferenceForTileHeightsAndFilters() {
+        val cases = listOf(
+            intArrayOf(37, 29, 43, 31),
+            intArrayOf(53, 41, 27, 23),
+            intArrayOf(31, 47, 35, 19),
+            intArrayOf(64, 48, 64, 32)
+        )
+        val random = java.util.Random(7341L)
+        for (dimensions in cases) {
+            val sw = dimensions[0]
+            val sh = dimensions[1]
+            val tw = dimensions[2]
+            val th = dimensions[3]
+            // Exercise only geometries where the reference selects horizontal-first.
+            if (tw.toLong() * sh.toLong() > sw.toLong() * th.toLong()) continue
+            val input = ByteArray(sw * sh)
+            random.nextBytes(input)
+            for (method in LumaResampling.values()) {
+                val expected = LumaEnhancer.resize(input, sw, sh, tw, th, method)
+                for (tileHeight in listOf(8, 16, 31, 64)) {
+                    val actual = LumaEnhancer.resizeHorizontalFirstTiled(
+                        input, sw, sh, tw, th, method, tileHeight, 1_048_576L
+                    )
+                    assertEquals("size $sw x $sh -> $tw x $th, $method, tile $tileHeight",
+                        expected.size, actual.size)
+                    for (i in expected.indices) {
+                        assertTrue(
+                            "pixel $i differs for $method tile=$tileHeight",
+                            kotlin.math.abs((expected[i].toInt() and 0xff) -
+                                (actual[i].toInt() and 0xff)) <= 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun horizontalFirstTiledRespectsScratchBudgetAndFailsIfOneRowCannotFit() {
+        val input = ByteArray(20 * 40) { (it * 17).toByte() }
+        val expected = LumaEnhancer.resize(input, 20, 40, 10, 20, LumaResampling.LANCZOS3)
+        val actual = LumaEnhancer.resizeHorizontalFirstTiled(
+            input, 20, 40, 10, 20, LumaResampling.LANCZOS3,
+            tileHeight = 16, maxScratchElements = 100L
+        )
+        assertArrayEquals(expected, actual)
+        expectFailure {
+            LumaEnhancer.resizeHorizontalFirstTiled(
+                input, 20, 40, 10, 20, LumaResampling.LANCZOS3,
+                tileHeight = 16, maxScratchElements = 1L
+            )
+        }
+    }
+
     private fun expectFailure(block: () -> Unit) {
         try {
             block()

@@ -94,7 +94,7 @@ Do not loosen the tolerance to conceal a support-indexing or border-handling def
 
 ## Current implementation status
 
-The first implementation increment adds `TiledResizeSupport`, an exact support-range calculator for destination intervals and checked `Long` scratch-element estimates. It does not yet perform tiled resampling and is not called by the production resize path. Unit tests cover full-range coverage, adjacent tile coverage, real-image boundary clipping, and scratch-budget arithmetic.
+The experimental `LumaEnhancer.resizeHorizontalFirstTiled` path now performs horizontal-first row-band tiling. It computes the exact vertical support span for each destination band, reuses a Float32 scratch buffer, preserves global coordinates and reference sampling weights, and adaptively halves a band until its scratch estimate fits the caller's budget. It fails explicitly if even one output row cannot fit. The public/reference `resize` path remains unchanged. Pixel-parity tests cover both filters and tile heights 8, 16, 31, and 64 on deterministic geometries; a scratch-budget test verifies bounded operation and explicit failure. This is still experimental: vertical-first tiling, broader randomized geometry coverage, profiling, and natural-image validation remain outstanding.
 
 ## Implementation sequence
 

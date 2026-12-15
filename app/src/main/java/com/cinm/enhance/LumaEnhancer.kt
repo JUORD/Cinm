@@ -97,6 +97,90 @@ object LumaEnhancer {
         return output
     }
 
+
+    /**
+     * Experimental horizontal-first tiled resize. The reference resize() remains unchanged.
+     * Scratch is a reusable Float32 band containing only source rows required by the
+     * vertical pass for the current destination band.
+     */
+    fun resizeHorizontalFirstTiled(
+        input: ByteArray,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        targetWidth: Int,
+        targetHeight: Int,
+        method: LumaResampling = LumaResampling.LANCZOS3,
+        tileHeight: Int = 16,
+        maxScratchElements: Long = 1_048_576L
+    ): ByteArray {
+        validateInput(input, sourceWidth, sourceHeight)
+        require(targetWidth > 0 && targetHeight > 0)
+        require(tileHeight > 0)
+        require(maxScratchElements > 0L)
+        val outputPixels = targetWidth.toLong() * targetHeight.toLong()
+        require(outputPixels <= MAX_OUTPUT_PIXELS) { "Target image exceeds the safe output pixel limit" }
+        val horizontalFirstPixels = targetWidth.toLong() * sourceHeight.toLong()
+        val verticalFirstPixels = sourceWidth.toLong() * targetHeight.toLong()
+        require(horizontalFirstPixels <= verticalFirstPixels) {
+            "Horizontal-first tiled path is not the selected reference pass order"
+        }
+        if (targetWidth == sourceWidth && targetHeight == sourceHeight) return input.copyOf()
+
+        val scaleX = sourceWidth.toDouble() / targetWidth
+        val scaleY = sourceHeight.toDouble() / targetHeight
+        val output = ByteArray(outputPixels.toInt())
+        var scratch = FloatArray(0)
+        var yStart = 0
+
+        while (yStart < targetHeight) {
+            var yEnd = min(targetHeight, yStart + tileHeight)
+            var sourceRows = TiledResizeSupport.requiredSourceRange(
+                sourceHeight, yStart, yEnd, scaleY, method
+            )
+            var requiredElements = TiledResizeSupport.scratchElements(targetWidth, sourceRows.size)
+            while (requiredElements > maxScratchElements && yEnd - yStart > 1) {
+                yEnd = yStart + (yEnd - yStart) / 2
+                sourceRows = TiledResizeSupport.requiredSourceRange(
+                    sourceHeight, yStart, yEnd, scaleY, method
+                )
+                requiredElements = TiledResizeSupport.scratchElements(targetWidth, sourceRows.size)
+            }
+            require(requiredElements <= maxScratchElements && requiredElements <= Int.MAX_VALUE.toLong()) {
+                "Scratch budget is too small for one exact output row"
+            }
+            if (scratch.size < requiredElements.toInt()) {
+                scratch = FloatArray(requiredElements.toInt())
+            }
+
+            // First pass: horizontal resampling for exactly the source rows needed below.
+            for (localY in 0 until sourceRows.size) {
+                val sourceY = sourceRows.first + localY
+                val inputOffset = sourceY * sourceWidth
+                val scratchOffset = localY * targetWidth
+                for (x in 0 until targetWidth) {
+                    val sourceX = (x + 0.5) * scaleX - 0.5
+                    scratch[scratchOffset + x] = sample(
+                        sourceWidth, sourceX, method, scaleX
+                    ) { sx -> unsigned(input[inputOffset + sx]) }.toFloat()
+                }
+            }
+
+            // Second pass: preserve global source-row coordinates and exact reference weights.
+            for (y in yStart until yEnd) {
+                val sourceY = (y + 0.5) * scaleY - 0.5
+                val outputOffset = y * targetWidth
+                for (x in 0 until targetWidth) {
+                    val value = sample(
+                        sourceHeight, sourceY, method, scaleY
+                    ) { sy -> scratch[(sy - sourceRows.first) * targetWidth + x].toDouble() }
+                    output[outputOffset + x] = value.roundToInt().coerceIn(0, 255).toByte()
+                }
+            }
+            yStart = yEnd
+        }
+        return output
+    }
+
     /** Conservative 5-point unsharp mask; thresholds are caller supplied. */
     fun sharpen(
         input: ByteArray,
