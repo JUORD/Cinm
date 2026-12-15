@@ -24,8 +24,10 @@ Kotlin owns Android lifecycle, file access, UI, permissions, and job orchestrati
 - Video selection through Android Storage Access Framework.
 - Basic video track metadata inspection through MediaExtractor.
 - Bounded decode sample through MediaCodec.
-- Decoded Y-plane mean-luma sampling; each Image is closed immediately.
-- The decode test currently samples up to five frames and does not retain the video in memory.
+- Decoded Y-plane sampling; each Image is closed immediately.
+- Native C++ luminance, Laplacian-variance, and mean-gradient diagnostics.
+- Adjacent-frame coarse block matching on downsampled luma samples.
+- The decode test currently samples up to five frames and retains only the previous small luma sample for motion comparison.
 
 ## Planned native modules
 - core: frame types, pixel formats, shared utilities
