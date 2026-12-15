@@ -21,7 +21,8 @@ data class DecodedFrameSample(
     val motionValidBlocks: Int?,
     val motionConfidence: Double?,
     val denseFlow: DenseFlowDiagnostics?,
-    val blurAssessment: MotionBlurAssessment?
+    val blurAssessment: MotionBlurAssessment?,
+    val directionalBlur: DirectionalBlurEstimate?
 )
 
 data class DecodeReport(
@@ -154,6 +155,11 @@ class MediaCodecFrameDecoder(private val context: Context) {
                                         meanGradient = diagnostics.meanGradient,
                                         flow = denseFlow
                                     )
+                                    val directionalBlur = DirectionalBlurEstimator.analyze(
+                                        diagnostics.sampledLuma,
+                                        diagnostics.sampleWidth,
+                                        diagnostics.sampleHeight
+                                    )
                                     samples.add(
                                         DecodedFrameSample(
                                             presentationTimeUs = info.presentationTimeUs,
@@ -169,7 +175,8 @@ class MediaCodecFrameDecoder(private val context: Context) {
                                             motionValidBlocks = motion?.getOrNull(4)?.toInt(),
                                             motionConfidence = motion?.getOrNull(5),
                                             denseFlow = denseFlow,
-                                            blurAssessment = blurAssessment
+                                            blurAssessment = blurAssessment,
+                                            directionalBlur = directionalBlur
                                         )
                                     )
                                     previousLuma = diagnostics.sampledLuma

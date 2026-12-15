@@ -204,6 +204,36 @@ class MainActivity : Activity() {
                                     String.format(Locale.US, "%.1f%%", blur.edgeDensityPercent)
                             )
                         }
+
+                        frame.directionalBlur?.let { estimate ->
+                            appendLine(
+                                "  Directional blur: " + when (estimate.classification) {
+                                    BlurKernelClass.DIRECTIONAL_MOTION_CANDIDATE -> "ضبابية اتجاهية محتملة"
+                                    BlurKernelClass.APPROXIMATELY_ISOTROPIC_SOFTENING -> "تمويه متقارب الاتجاهات"
+                                    BlurKernelClass.INSUFFICIENT_EDGE_EVIDENCE -> "أدلة الحواف غير كافية"
+                                }
+                            )
+                            estimate.directionDegrees?.let { angle ->
+                                appendLine(
+                                    "  Kernel direction estimate: " +
+                                        String.format(Locale.US, "%.1f°", angle) +
+                                        " | excess spread: " +
+                                        String.format(
+                                            Locale.US, "%.2f px",
+                                            estimate.estimatedLengthPixels ?: 0.0
+                                        ) +
+                                        " | anisotropy: " +
+                                        String.format(
+                                            Locale.US, "%.2f",
+                                            estimate.anisotropyRatio ?: 0.0
+                                        )
+                                )
+                            }
+                            appendLine(
+                                "  Edge samples: dominant=" + estimate.dominantEdgeSamples +
+                                    ", orthogonal=" + estimate.orthogonalEdgeSamples
+                            )
+                        }
                         frame.denseFlow?.let { flow ->
                             appendLine(
                                 "  Farneback dense flow: median dx=" +
