@@ -136,30 +136,48 @@ object DirectionalBlurEstimator {
             } else sorted[middle]
         }
 
-        // Pair opposite edge normals: 0/90 and 45/135 represent
-        // the two perpendicular directions of edge spreading.
-        val axisA = listOfNotNull(median(spreads[0]), median(spreads[2]))
-        val axisB = listOfNotNull(median(spreads[1]), median(spreads[3]))
-        val aSamples = spreads[0].size + spreads[2].size
-        val bSamples = spreads[1].size + spreads[3].size
-        val aSpread = if (axisA.isNotEmpty()) axisA.average() else null
-        val bSpread = if (axisB.isNotEmpty()) axisB.average() else null
+        // Compare perpendicular edge-normal populations. Motion blur along
+        // an axis broadens edges whose gradient normal follows that axis.
+        data class AxisPair(
+            val firstIndex: Int,
+            val secondIndex: Int,
+            val firstSpread: Double,
+            val secondSpread: Double,
+            val firstSamples: Int,
+            val secondSamples: Int
+        )
 
-        if (aSpread == null || bSpread == null ||
-            aSamples < MIN_SAMPLES_PER_AXIS || bSamples < MIN_SAMPLES_PER_AXIS
-        ) {
-            return DirectionalBlurEstimate(
-                BlurKernelClass.INSUFFICIENT_EDGE_EVIDENCE,
-                null, null, aSpread, bSpread, aSamples, bSamples, null
-            )
-        }
+        val pair0 = if (
+            spreads[0].size >= MIN_SAMPLES_PER_AXIS &&
+            spreads[2].size >= MIN_SAMPLES_PER_AXIS
+        ) AxisPair(
+            0, 2, median(spreads[0])!!, median(spreads[2])!!,
+            spreads[0].size, spreads[2].size
+        ) else null
+        val pair45 = if (
+            spreads[1].size >= MIN_SAMPLES_PER_AXIS &&
+            spreads[3].size >= MIN_SAMPLES_PER_AXIS
+        ) AxisPair(
+            1, 3, median(spreads[1])!!, median(spreads[3])!!,
+            spreads[1].size, spreads[3].size
+        ) else null
 
-        val dominantIsA = aSpread >= bSpread
-        val dominant = maxOf(aSpread, bSpread)
-        val orthogonal = minOf(aSpread, bSpread)
+        val pair = listOfNotNull(pair0, pair45).maxByOrNull {
+            minOf(it.firstSamples, it.secondSamples)
+        } ?: return DirectionalBlurEstimate(
+            BlurKernelClass.INSUFFICIENT_EDGE_EVIDENCE,
+            null, null, null, null,
+            spreads.sumOf { it.size }, 0, null
+        )
+
+        val firstIsDominant = pair.firstSpread >= pair.secondSpread
+        val dominant = maxOf(pair.firstSpread, pair.secondSpread)
+        val orthogonal = minOf(pair.firstSpread, pair.secondSpread)
         val ratio = dominant / maxOf(orthogonal, 0.25)
-        val direction = if (dominantIsA) 0.0 else 45.0
         val excess = (dominant - orthogonal).coerceAtLeast(0.0)
+        val dominantIndex = if (firstIsDominant) pair.firstIndex else pair.secondIndex
+        val dominantSamples = if (firstIsDominant) pair.firstSamples else pair.secondSamples
+        val orthogonalSamples = if (firstIsDominant) pair.secondSamples else pair.firstSamples
 
         val classification = if (
             ratio >= MIN_ANISOTROPY && excess >= MIN_EXCESS_SPREAD
@@ -173,14 +191,14 @@ object DirectionalBlurEstimator {
             classification = classification,
             directionDegrees = if (
                 classification == BlurKernelClass.DIRECTIONAL_MOTION_CANDIDATE
-            ) direction else null,
+            ) angles[dominantIndex] else null,
             estimatedLengthPixels = if (
                 classification == BlurKernelClass.DIRECTIONAL_MOTION_CANDIDATE
             ) excess else null,
             dominantSpreadPixels = dominant,
             orthogonalSpreadPixels = orthogonal,
-            dominantEdgeSamples = if (dominantIsA) aSamples else bSamples,
-            orthogonalEdgeSamples = if (dominantIsA) bSamples else aSamples,
+            dominantEdgeSamples = dominantSamples,
+            orthogonalEdgeSamples = orthogonalSamples,
             anisotropyRatio = ratio
         )
     }

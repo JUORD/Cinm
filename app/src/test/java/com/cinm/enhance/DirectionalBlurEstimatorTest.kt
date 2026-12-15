@@ -48,6 +48,22 @@ class DirectionalBlurEstimatorTest {
         return output
     }
 
+
+    private fun horizontalBoxBlur(input: ByteArray, width: Int, height: Int, radius: Int): ByteArray {
+        return ByteArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            var sum = 0
+            var count = 0
+            for (offset in -radius..radius) {
+                val sx = (x + offset).coerceIn(0, width - 1)
+                sum += input[y * width + sx].toInt() and 0xff
+                count++
+            }
+            (sum / count).toByte()
+        }
+    }
+
     @Test
     fun sharpCrossEdgesProvideEnoughDirectionalEvidence() {
         val result = DirectionalBlurEstimator.analyze(
@@ -68,4 +84,18 @@ class DirectionalBlurEstimatorTest {
         }
         throw AssertionError("Expected invalid dimensions to be rejected")
     }
+    @Test
+    fun detectsHorizontalDirectionalEdgeSpreadInSyntheticCross() {
+        val sharp = syntheticCrossEdges()
+        val blurred = horizontalBoxBlur(sharp, 96, 96, 5)
+        val result = DirectionalBlurEstimator.analyze(blurred, 96, 96)
+
+        assertEquals(
+            BlurKernelClass.DIRECTIONAL_MOTION_CANDIDATE,
+            result.classification
+        )
+        assertEquals(0.0, result.directionDegrees!!, 0.1)
+        assertTrue(result.estimatedLengthPixels!! > 0.75)
+    }
+
 }
