@@ -42,11 +42,13 @@ class MediaCodecVideoEncoderSession private constructor(
         check(!inputEosSignaled) { "Encoder input EOS has already been signaled" }
         require(timeoutUs >= 0L) { "Input timeout must not be negative" }
 
+        // Validate before dequeuing so malformed timestamps cannot strand an input slot.
+        timestamps.validateNext(sourcePresentationTimeUs)
         val inputIndex = codec.dequeueInputBuffer(timeoutUs)
         if (inputIndex < 0) return false
 
-        val outputPts = timestamps.next(sourcePresentationTimeUs)
         try {
+            val outputPts = timestamps.next(sourcePresentationTimeUs)
             MediaCodecYuv420ImageInputAdapter.queueFrame(
                 codec = codec,
                 inputIndex = inputIndex,
@@ -73,11 +75,16 @@ class MediaCodecVideoEncoderSession private constructor(
         val eosPts = if (previous == null) 0L
         else Math.addExact(previous, 1_000_000L / config.frameRate)
 
-        codec.queueInputBuffer(
-            inputIndex, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM
-        )
-        inputEosSignaled = true
-        return true
+        try {
+            codec.queueInputBuffer(
+                inputIndex, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM
+            )
+            inputEosSignaled = true
+            return true
+        } catch (error: Throwable) {
+            closeAfterFailure(error)
+            throw error
+        }
     }
 
     fun drain(

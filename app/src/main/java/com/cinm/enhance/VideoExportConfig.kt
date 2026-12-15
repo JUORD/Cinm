@@ -37,33 +37,32 @@ data class VideoExportConfig(
 }
 
 /**
- * Produces strictly increasing encoder presentation timestamps.
+ * Validates and preserves the source presentation timeline for video encoding.
  *
- * Valid increasing source timestamps are preserved exactly. A duplicate or
- * regressing timestamp is advanced by one nominal frame duration. This avoids
- * submitting non-monotonic timestamps to encoders while retaining real source
- * timing whenever it is valid.
+ * Audio passthrough retains source timestamps, so silently repairing a duplicate
+ * or regressing video timestamp would move video relative to audio. Export instead
+ * rejects a non-increasing video timeline; callers must not alter only one track.
  */
 internal class ExportTimestampSequencer(frameRate: Int) {
-    private val frameDurationUs: Long
-    private var previousPtsUs: Long? = null
-
     init {
         require(frameRate in 1..120) { "Frame rate must be between 1 and 120 fps" }
-        frameDurationUs = 1_000_000L / frameRate
     }
 
-    fun next(sourcePresentationTimeUs: Long): Long {
+    private var previousPtsUs: Long? = null
+
+    fun validateNext(sourcePresentationTimeUs: Long) {
         require(sourcePresentationTimeUs >= 0L) {
             "Source presentation timestamp must not be negative"
         }
         val previous = previousPtsUs
-        val result = when {
-            previous == null -> sourcePresentationTimeUs
-            sourcePresentationTimeUs > previous -> sourcePresentationTimeUs
-            else -> Math.addExact(previous, frameDurationUs)
+        require(previous == null || sourcePresentationTimeUs > previous) {
+            "Video presentation timestamps must be strictly increasing to preserve A/V sync"
         }
-        previousPtsUs = result
-        return result
+    }
+
+    fun next(sourcePresentationTimeUs: Long): Long {
+        validateNext(sourcePresentationTimeUs)
+        previousPtsUs = sourcePresentationTimeUs
+        return sourcePresentationTimeUs
     }
 }
