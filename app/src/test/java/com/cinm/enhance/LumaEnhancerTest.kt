@@ -8,7 +8,7 @@ import org.junit.Test
 class LumaEnhancerTest {
     @Test
     fun sameSizeResizeReturnsIndependentCopy() {
-        val input = byteArrayOf(0, 64, 128, 255)
+        val input = byteArrayOf(0.toByte(), 64.toByte(), 128.toByte(), 255.toByte())
         val output = LumaEnhancer.resize(input, 2, 2, 2, 2)
         assertArrayEquals(input, output)
         assertTrue(input !== output)
