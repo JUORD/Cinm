@@ -52,3 +52,18 @@ The current implementation is a mathematical conversion stage only: transfer
 characteristics, HDR tone mapping, primaries conversion, chroma siting variants,
 and decoder metadata extraction are not yet implemented. Do not treat it as a
 complete color-managed HDR pipeline.
+
+
+## Color metadata resolution
+
+`YuvColorMetadataResolver` maps Android MediaFormat numeric color-standard
+and color-range values to the explicit converter configuration. BT.601 PAL and
+NTSC map to the same BT.601 matrix family; BT.709 and BT.2020 remain distinct.
+Missing or unknown standard/range values produce an unresolved result and do
+not silently select a default. The raw transfer-characteristic value is
+preserved but not processed by this SDR matrix-conversion stage.
+
+The resolver is currently a pure mapping primitive with JVM tests. Reading
+metadata from MediaFormat and applying a transfer/HDR policy are separate
+integration tasks. A known matrix/range alone does not establish that an HDR
+frame can safely be converted to display-ready SDR RGB.

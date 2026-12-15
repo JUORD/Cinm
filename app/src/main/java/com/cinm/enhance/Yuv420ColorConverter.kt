@@ -1,5 +1,7 @@
 package com.cinm.enhance
 
+import kotlin.math.roundToInt
+
 /** Matrix coefficients used to interpret 8-bit Y'CbCr samples. */
 enum class YuvColorStandard(val kr: Double, val kb: Double) {
     BT601(0.2990, 0.1140),
@@ -76,7 +78,7 @@ internal object Yuv420ColorConverter {
                 val cb: Double
                 val cr: Double
                 if (limited) {
-                    yy = ((yyRaw - 16).coerceAtLeast(0)) * (255.0 / 219.0)
+                    yy = (yyRaw - 16) * (255.0 / 219.0)
                     cb = cbRaw * (255.0 / 224.0)
                     cr = crRaw * (255.0 / 224.0)
                 } else {
@@ -85,9 +87,9 @@ internal object Yuv420ColorConverter {
                     cr = crRaw.toDouble()
                 }
 
-                val red = (yy + rCr * cr).toInt().coerceIn(0, 255)
-                val green = (yy - gCb * cb - gCr * cr).toInt().coerceIn(0, 255)
-                val blue = (yy + bCb * cb).toInt().coerceIn(0, 255)
+                val red = (yy + rCr * cr).roundToInt().coerceIn(0, 255)
+                val green = (yy - gCb * cb - gCr * cr).roundToInt().coerceIn(0, 255)
+                val blue = (yy + bCb * cb).roundToInt().coerceIn(0, 255)
                 val out = x * 3
                 rgb[out] = red.toByte()
                 rgb[out + 1] = green.toByte()
