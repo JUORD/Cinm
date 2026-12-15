@@ -9,7 +9,7 @@ import kotlin.math.sin
 
 /**
  * Conservative single-frame Richardson-Lucy deconvolution for an assumed
- * straight-line motion PSF. Experimental primitive; not wired into video export.
+ * straight-line, uniform motion PSF. Experimental primitive; not wired into video export.
  */
 object DirectionalRichardsonLucy {
     private const val EPSILON = 1e-6
@@ -38,41 +38,56 @@ object DirectionalRichardsonLucy {
         }
 
         val angle = Math.toRadians(directionDegrees)
-        val dx = cos(angle)
-        val dy = sin(angle)
-        // Use an odd, unit-spaced symmetric kernel so the center tap is
-        // aligned to the pixel grid and the PSF has an unambiguous midpoint.
-        var taps = ceil(kernelLengthPixels).toInt().coerceAtLeast(1)
-        if (taps % 2 == 0) taps++
-        val radius = (taps - 1) / 2
-        val offsets = DoubleArray(taps) { index -> (index - radius).toDouble() }
-        val weights = DoubleArray(taps) { 1.0 / taps.toDouble() }
+        val offsets = buildOffsets(kernelLengthPixels)
+        val weights = DoubleArray(offsets.size) { 1.0 / offsets.size.toDouble() }
         val measured = DoubleArray(observed.size) {
             (observed[it].toInt() and 0xff).toDouble()
         }
         var estimate = measured.copyOf()
         val ratio = DoubleArray(observed.size)
+        val sensitivity = applyAdjoint(
+            DoubleArray(observed.size) { 1.0 }, width, height,
+            cos(angle), sin(angle), offsets, weights
+        )
 
         repeat(iterations) {
-            val predicted = convolve(estimate, width, height, dx, dy, offsets, weights)
+            val predicted = applyForward(
+                estimate, width, height, cos(angle), sin(angle), offsets, weights
+            )
             for (index in measured.indices) {
                 ratio[index] = ((measured[index] + EPSILON) / (predicted[index] + EPSILON))
                     .coerceIn(MIN_CORRECTION, MAX_CORRECTION)
             }
-            val correction = convolve(ratio, width, height, dx, dy, offsets, weights)
+
+            // Richardson-Lucy requires A^T, not another application of A.
+            // This scatter implementation is the exact transpose of the
+            // clamped bilinear gather used by applyForward.
+            val correction = applyAdjoint(
+                ratio, width, height, cos(angle), sin(angle), offsets, weights
+            )
             for (index in estimate.indices) {
-                val updated = estimate[index] * correction[index]
+                val normalizedCorrection = correction[index] /
+                    (sensitivity[index] + EPSILON)
+                val updated = estimate[index] * normalizedCorrection
                 estimate[index] = (
                     estimate[index] + RELAXATION * (updated - estimate[index])
                 ).coerceIn(0.0, 255.0)
             }
         }
+
         return ByteArray(estimate.size) { index ->
             estimate[index].roundToInt().coerceIn(0, 255).toByte()
         }
     }
 
-    private fun convolve(
+    private fun buildOffsets(kernelLengthPixels: Double): DoubleArray {
+        var taps = ceil(kernelLengthPixels).toInt().coerceAtLeast(1)
+        if (taps % 2 == 0) taps++
+        val radius = (taps - 1) / 2
+        return DoubleArray(taps) { index -> (index - radius).toDouble() }
+    }
+
+    internal fun applyForward(
         input: DoubleArray,
         width: Int,
         height: Int,
@@ -81,6 +96,8 @@ object DirectionalRichardsonLucy {
         offsets: DoubleArray,
         weights: DoubleArray
     ): DoubleArray {
+        require(input.size == width * height)
+        require(offsets.size == weights.size)
         val output = DoubleArray(input.size)
         for (y in 0 until height) {
             for (x in 0 until width) {
@@ -91,6 +108,45 @@ object DirectionalRichardsonLucy {
                     sum += bilinear(input, width, height, sx, sy) * weights[tap]
                 }
                 output[y * width + x] = sum
+            }
+        }
+        return output
+    }
+
+    internal fun applyAdjoint(
+        input: DoubleArray,
+        width: Int,
+        height: Int,
+        dx: Double,
+        dy: Double,
+        offsets: DoubleArray,
+        weights: DoubleArray
+    ): DoubleArray {
+        require(input.size == width * height)
+        require(offsets.size == weights.size)
+        val output = DoubleArray(input.size)
+
+        // Scatter each forward row's bilinear coefficients back to the
+        // source pixels. This is A^T for the exact clamped forward operator.
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val value = input[y * width + x]
+                for (tap in offsets.indices) {
+                    val sx = (x + offsets[tap] * dx).coerceIn(0.0, (width - 1).toDouble())
+                    val sy = (y + offsets[tap] * dy).coerceIn(0.0, (height - 1).toDouble())
+                    val x0 = floor(sx).toInt().coerceIn(0, width - 1)
+                    val y0 = floor(sy).toInt().coerceIn(0, height - 1)
+                    val x1 = min(x0 + 1, width - 1)
+                    val y1 = min(y0 + 1, height - 1)
+                    val fx = (sx - x0).coerceIn(0.0, 1.0)
+                    val fy = (sy - y0).coerceIn(0.0, 1.0)
+                    val contribution = value * weights[tap]
+
+                    output[y0 * width + x0] += contribution * (1.0 - fx) * (1.0 - fy)
+                    output[y0 * width + x1] += contribution * fx * (1.0 - fy)
+                    output[y1 * width + x0] += contribution * (1.0 - fx) * fy
+                    output[y1 * width + x1] += contribution * fx * fy
+                }
             }
         }
         return output

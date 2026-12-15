@@ -21,7 +21,7 @@ The directional estimator reports a candidate direction, excess edge-spread widt
 
 ## Single-frame deconvolution — experimental primitive
 
-DirectionalRichardsonLucy is an initial CPU-only Richardson-Lucy implementation for an assumed straight-line, uniform motion point-spread function (PSF). It accepts an 8-bit grayscale plane, a caller-supplied direction and kernel length, and a bounded iteration count (1–12). It uses bilinear sampling for non-axis-aligned directions, bounded correction ratios, relaxed updates, and output clamping.
+DirectionalRichardsonLucy is an initial CPU-only Richardson-Lucy implementation for an assumed straight-line, uniform motion point-spread function (PSF). It accepts an 8-bit grayscale plane, a caller-supplied direction and kernel length, and a bounded iteration count (1–12). It uses bilinear sampling for non-axis-aligned directions, a scatter-based mathematical adjoint of that exact forward sampler, sensitivity normalization at image boundaries, bounded correction ratios, relaxed updates, and output clamping.
 
 Important limitations:
 - It is not connected to MediaCodec, the UI, or video export; it is an algorithm primitive only.
@@ -30,7 +30,7 @@ Important limitations:
 - It is single-frame and cannot recover information that was never recorded.
 - Current JVM tests use a controlled synthetic step edge and compare interior mean absolute error. This is a smoke test, not a perceptual benchmark or proof of real-video improvement.
 
-Before production integration, validate the convolution/adjoint behavior for diagonal kernels, add noise-aware regularization and natural-image test clips, measure PSNR/SSIM and temporal artifacts, and profile actual devices. Multi-frame restoration must separately handle motion compensation and occlusions.
+JVM validation now checks the forward/adjoint inner-product identity for a diagonal PSF and synthetic restoration error for horizontal, vertical, and diagonal motion. These are controlled operator tests, not evidence of robust natural-video restoration. Before production integration, add noise-aware regularization and natural-image test clips, measure PSNR/SSIM and temporal artifacts, and profile actual devices. Multi-frame restoration must separately handle motion compensation and occlusions.
 
 ## Resolution enhancement — planned
 
