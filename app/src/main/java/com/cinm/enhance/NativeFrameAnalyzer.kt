@@ -1,8 +1,8 @@
 package com.cinm.enhance
 
 /**
- * Small, deterministic CPU diagnostics for a sampled luma plane.
- * Scores are diagnostics, not a definitive motion-blur classifier.
+ * Deterministic CPU diagnostics for sampled luma planes.
+ * Motion uses coarse block matching as a baseline, not dense optical flow.
  */
 object NativeFrameAnalyzer {
     init {
@@ -11,6 +11,13 @@ object NativeFrameAnalyzer {
 
     external fun analyzeLuma(
         luma: ByteArray,
+        width: Int,
+        height: Int
+    ): DoubleArray
+
+    external fun analyzeMotion(
+        previousLuma: ByteArray,
+        currentLuma: ByteArray,
         width: Int,
         height: Int
     ): DoubleArray
