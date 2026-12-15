@@ -43,3 +43,11 @@ Candidate methods: dense optical flow, forward/backward warping, occlusion handl
 ## Quality evaluation
 
 Use PSNR and SSIM where a reference exists, plus temporal consistency, edge preservation, artifact rate, processing time, peak memory, and thermal behavior.
+
+## Luma noise estimation — experimental, not connected
+
+`LumaNoiseEstimator` estimates additive luma noise from locally flat regions only. It forms a four-neighbour prediction residual, rejects pixels with strong central gradients or excessive 3x3 local range, and estimates residual scale with median absolute deviation (MAD). The estimate is divided by sqrt(1.25), the residual-noise factor for independent equal-variance noise under this predictor.
+
+The result includes an estimated sigma in 8-bit luma levels, accepted sample count, a median residual, a sample-count support score, and an explicit insufficient-evidence status. The support score is heuristic, not a calibrated probability. Fewer than 64 accepted samples yields no sigma estimate.
+
+JVM tests cover deterministic Gaussian noise on a flat field, a clean flat field, a strong step edge, insufficient flat evidence, and invalid dimensions. The estimator is deliberately not wired into Richardson-Lucy or the video pipeline. Its flat-region selection can bias estimates low, while compression, demosaicing, sharpening, texture, and spatially varying noise can bias estimates in either direction. Validate against natural footage and known-noise references before using its output to set deconvolution regularization.
