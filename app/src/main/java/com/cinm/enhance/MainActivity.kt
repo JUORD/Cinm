@@ -167,6 +167,20 @@ class MainActivity : Activity() {
                                 " | Mean gradient: " +
                                 String.format(Locale.US, "%.2f", frame.meanGradient)
                         )
+                        if (frame.motionMagnitude != null) {
+                            appendLine(
+                                "  Motion estimate: dx=" +
+                                    String.format(Locale.US, "%.2f", frame.motionDx) +
+                                    ", dy=" +
+                                    String.format(Locale.US, "%.2f", frame.motionDy) +
+                                    ", magnitude=" +
+                                    String.format(Locale.US, "%.2f", frame.motionMagnitude) +
+                                    ", matching error=" +
+                                    String.format(Locale.US, "%.1f", frame.motionSad)
+                            )
+                        } else {
+                            appendLine("  Motion estimate: يحتاج فريماً سابقاً للمقارنة.")
+                        }
                     }
                     appendLine()
                     appendLine(
