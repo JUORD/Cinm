@@ -13,7 +13,11 @@ data class DecodedFrameSample(
     val height: Int,
     val meanLuma: Double,
     val laplacianVariance: Double,
-    val meanGradient: Double
+    val meanGradient: Double,
+    val motionDx: Double?,
+    val motionDy: Double?,
+    val motionMagnitude: Double?,
+    val motionSad: Double?
 )
 
 data class DecodeReport(
@@ -26,7 +30,8 @@ data class DecodeReport(
 private data class LumaDiagnostics(
     val mean: Double,
     val laplacianVariance: Double,
-    val meanGradient: Double
+    val meanGradient: Double,
+    val sampledLuma: ByteArray
 )
 
 /**
@@ -68,6 +73,9 @@ class MediaCodecFrameDecoder(private val context: Context) {
             val decoderName = codec.name
             val info = MediaCodec.BufferInfo()
             val samples = ArrayList<DecodedFrameSample>(maxFrames)
+            var previousLuma: ByteArray? = null
+            var previousWidth = 0
+            var previousHeight = 0
             var inputEos = false
             var outputEos = false
             var iterations = 0
@@ -108,6 +116,21 @@ class MediaCodecFrameDecoder(private val context: Context) {
                             if (image != null) {
                                 try {
                                     val diagnostics = analyzeImageLuma(image)
+                                    val prior = previousLuma
+                                    val motion = if (
+                                        prior != null &&
+                                        previousWidth == diagnostics.sampleWidth &&
+                                        previousHeight == diagnostics.sampleHeight
+                                    ) {
+                                        NativeFrameAnalyzer.analyzeMotion(
+                                            prior,
+                                            diagnostics.sampledLuma,
+                                            diagnostics.sampleWidth,
+                                            diagnostics.sampleHeight
+                                        )
+                                    } else {
+                                        null
+                                    }
                                     samples.add(
                                         DecodedFrameSample(
                                             presentationTimeUs = info.presentationTimeUs,
@@ -115,9 +138,16 @@ class MediaCodecFrameDecoder(private val context: Context) {
                                             height = image.height,
                                             meanLuma = diagnostics.mean,
                                             laplacianVariance = diagnostics.laplacianVariance,
-                                            meanGradient = diagnostics.meanGradient
+                                            meanGradient = diagnostics.meanGradient,
+                                            motionDx = motion?.getOrNull(0),
+                                            motionDy = motion?.getOrNull(1),
+                                            motionMagnitude = motion?.getOrNull(2),
+                                            motionSad = motion?.getOrNull(3)
                                         )
                                     )
+                                    previousLuma = diagnostics.sampledLuma
+                                    previousWidth = diagnostics.sampleWidth
+                                    previousHeight = diagnostics.sampleHeight
                                 } finally {
                                     image.close()
                                 }
@@ -196,6 +226,13 @@ class MediaCodecFrameDecoder(private val context: Context) {
         if (values.size < 3) {
             throw IOException("Native frame diagnostics returned incomplete data")
         }
-        return LumaDiagnostics(values[0], values[1], values[2])
+        return LumaDiagnostics(
+            mean = values[0],
+            laplacianVariance = values[1],
+            meanGradient = values[2],
+            sampledLuma = sampled,
+            sampleWidth = sampleWidth,
+            sampleHeight = sampleHeight
+        )
     }
 }
