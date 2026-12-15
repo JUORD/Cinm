@@ -25,7 +25,8 @@ object DirectionalRichardsonLucy {
         height: Int,
         directionDegrees: Double,
         kernelLengthPixels: Double,
-        iterations: Int = 6
+        iterations: Int = 6,
+        noiseSigma: Double = 0.0
     ): ByteArray {
         require(width >= 3 && height >= 3) { "Image dimensions must be at least 3x3" }
         require(observed.size == width * height) { "Luma buffer size does not match dimensions" }
@@ -35,6 +36,9 @@ object DirectionalRichardsonLucy {
         }
         require(iterations in 1..MAX_ITERATIONS) {
             "Iterations must be between 1 and $MAX_ITERATIONS"
+        }
+        require(noiseSigma.isFinite() && noiseSigma in 0.0..32.0) {
+            "Noise sigma must be between 0 and 32 luma levels"
         }
 
         val angle = Math.toRadians(directionDegrees)
@@ -55,7 +59,18 @@ object DirectionalRichardsonLucy {
                 estimate, width, height, cos(angle), sin(angle), offsets, weights
             )
             for (index in measured.indices) {
-                ratio[index] = ((measured[index] + EPSILON) / (predicted[index] + EPSILON))
+                val residual = measured[index] - predicted[index]
+                // Soft-threshold small residuals so the iteration does not
+                // chase fluctuations consistent with the estimated noise.
+                val regularizedResidual = if (noiseSigma > 0.0) {
+                    val magnitude = kotlin.math.abs(residual)
+                    if (magnitude <= noiseSigma) 0.0
+                    else kotlin.math.sign(residual) * (magnitude - noiseSigma)
+                } else {
+                    residual
+                }
+                ratio[index] = ((predicted[index] + regularizedResidual + EPSILON) /
+                    (predicted[index] + EPSILON))
                     .coerceIn(MIN_CORRECTION, MAX_CORRECTION)
             }
 

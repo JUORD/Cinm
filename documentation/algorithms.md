@@ -21,16 +21,16 @@ The directional estimator reports a candidate direction, excess edge-spread widt
 
 ## Single-frame deconvolution — experimental primitive
 
-DirectionalRichardsonLucy is an initial CPU-only Richardson-Lucy implementation for an assumed straight-line, uniform motion point-spread function (PSF). It accepts an 8-bit grayscale plane, a caller-supplied direction and kernel length, and a bounded iteration count (1–12). It uses bilinear sampling for non-axis-aligned directions, a scatter-based mathematical adjoint of that exact forward sampler, sensitivity normalization at image boundaries, bounded correction ratios, relaxed updates, and output clamping.
+DirectionalRichardsonLucy is an initial CPU-only Richardson-Lucy implementation for an assumed straight-line, uniform motion point-spread function (PSF). It accepts an 8-bit grayscale plane, a caller-supplied direction and kernel length, and a bounded iteration count (1–12). It uses bilinear sampling for non-axis-aligned directions, a scatter-based mathematical adjoint of that exact forward sampler, sensitivity normalization at image boundaries, optional residual soft-thresholding controlled by a caller-supplied noise sigma, bounded correction ratios, relaxed updates, and output clamping.
 
 Important limitations:
 - It is not connected to MediaCodec, the UI, or video export; it is an algorithm primitive only.
 - It requires a plausible PSF direction and length. The current edge-spread heuristic is not accurate enough to drive it automatically.
-- A wrong PSF can amplify noise and create ringing, halos, or false texture. Conservative updates do not eliminate these artifacts.
+- A wrong PSF can amplify noise and create ringing, halos, or false texture. Residual soft-thresholding (`noiseSigma`) is an optional damping heuristic, not an automatic noise estimator or a full statistical/TV prior. Too large a value can suppress weak real detail; conservative updates do not eliminate artifacts.
 - It is single-frame and cannot recover information that was never recorded.
 - Current JVM tests use a controlled synthetic step edge and compare interior mean absolute error. This is a smoke test, not a perceptual benchmark or proof of real-video improvement.
 
-JVM validation now checks the forward/adjoint inner-product identity for a diagonal PSF and synthetic restoration error for horizontal, vertical, and diagonal motion. These are controlled operator tests, not evidence of robust natural-video restoration. Before production integration, add noise-aware regularization and natural-image test clips, measure PSNR/SSIM and temporal artifacts, and profile actual devices. Multi-frame restoration must separately handle motion compensation and occlusions.
+JVM validation checks the forward/adjoint inner-product identity for a diagonal PSF, synthetic restoration error for horizontal, vertical, and diagonal motion, and whether residual damping limits amplification of a small alternating-noise pattern. These are controlled operator tests, not evidence of robust natural-video restoration. Before production integration, add noise-aware regularization and natural-image test clips, measure PSNR/SSIM and temporal artifacts, and profile actual devices. Multi-frame restoration must separately handle motion compensation and occlusions.
 
 ## Resolution enhancement — planned
 

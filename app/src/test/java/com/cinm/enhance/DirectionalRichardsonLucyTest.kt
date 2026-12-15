@@ -102,6 +102,46 @@ class DirectionalRichardsonLucyTest {
         assertEquals("A and A^T must satisfy <Ax,y> = <x,A^Ty>", left, right, 1e-9)
     }
 
+    private fun varianceInInterior(image: ByteArray): Double {
+        val values = ArrayList<Double>()
+        for (y in 8 until height - 8) {
+            for (x in 8 until width - 8) {
+                values += (image[y * width + x].toInt() and 0xff).toDouble()
+            }
+        }
+        val mean = values.average()
+        return values.sumOf { (it - mean) * (it - mean) } / values.size
+    }
+
+    @Test
+    fun noiseDampingLimitsAmplificationOfSmallAlternatingResiduals() {
+        val noisyFlat = ByteArray(width * height) { index ->
+            if ((index % width + index / width) % 2 == 0) 131.toByte() else 125.toByte()
+        }
+        val undamped = DirectionalRichardsonLucy.restore(
+            noisyFlat, width, height, 0.0, 9.0, iterations = 8, noiseSigma = 0.0
+        )
+        val damped = DirectionalRichardsonLucy.restore(
+            noisyFlat, width, height, 0.0, 9.0, iterations = 8, noiseSigma = 4.0
+        )
+        assertTrue(
+            "Noise damping should not amplify small residual noise",
+            varianceInInterior(damped) <= varianceInInterior(undamped) + 0.01
+        )
+    }
+
+    @Test
+    fun invalidNoiseSigmaIsRejected() {
+        try {
+            DirectionalRichardsonLucy.restore(
+                sharpEdge(), width, height, 0.0, 5.0, noiseSigma = 40.0
+            )
+        } catch (_: IllegalArgumentException) {
+            return
+        }
+        throw AssertionError("Expected out-of-range noise sigma to be rejected")
+    }
+
     @Test
     fun invalidBufferDimensionsAreRejected() {
         try {
