@@ -13,6 +13,7 @@ data class SampledLumaPlane(
  * All offsets are computed in Long before indexing the ByteBuffer.
  */
 internal object LumaPlaneSampler {
+    private const val MAX_SAMPLE_PIXELS = 16_777_216L
     fun sample(
         buffer: ByteBuffer,
         rowStride: Int,
@@ -38,7 +39,11 @@ internal object LumaPlaneSampler {
         // Keep the existing diagnostic minimum dimension behavior for tiny inputs.
         val sampleWidth = (cropWidth * scale).toInt().coerceAtLeast(3)
         val sampleHeight = (cropHeight * scale).toInt().coerceAtLeast(3)
-        val pixels = ByteArray(Math.multiplyExact(sampleWidth, sampleHeight))
+        val outputPixels = sampleWidth.toLong() * sampleHeight.toLong()
+        require(outputPixels <= MAX_SAMPLE_PIXELS && outputPixels <= Int.MAX_VALUE.toLong()) {
+            "Requested luma sample exceeds the safe pixel limit"
+        }
+        val pixels = ByteArray(outputPixels.toInt())
         val limit = buffer.limit().toLong()
 
         for (sampleY in 0 until sampleHeight) {

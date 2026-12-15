@@ -28,7 +28,9 @@ Kotlin owns Android lifecycle, file access, UI, permissions, and job orchestrati
 - Native C++ luminance, Laplacian-variance, and mean-gradient diagnostics.
 - Adjacent-frame coarse block matching on downsampled luma samples.
 - OpenCV 4.14.0 Android AAR integration and Farneback forward/backward dense-flow diagnostics on sampled luma frames.
-- The decode test currently samples up to five frames and retains only the previous small luma sample for motion comparison.
+- Diagnostic decode samples up to five frames and retains only the previous small luma sample for motion comparison.
+- A separate full-resolution luma decode API copies one bounded frame at a time and delivers it synchronously to a callback; it does not accumulate a frame list. The callback controls downstream processing and must respect its own memory budget.
+- Full-resolution luma plane copies are capped at 16,777,216 pixels per frame (about 16 MiB), before allocation. This is a safety ceiling, not a guarantee that every device can process such a frame comfortably.
 - A pure Kotlin Y-plane sampler validates strided buffer offsets with Long arithmetic and is covered by JVM tests for padded rows, non-unit pixel stride, crop offsets, and truncated buffers.
 
 ## Planned native modules
@@ -41,7 +43,7 @@ Kotlin owns Android lifecycle, file access, UI, permissions, and job orchestrati
 - memory: bounded frame queues and reusable buffers
 
 ## Next milestone
-Pass decoded frame planes into native C++ and implement measurable per-frame diagnostics:
+Connect the streaming full-resolution luma callback to a bounded frame-processing stage, then profile memory and latency on representative Android devices. Preserve the current small-sample diagnostic path independently. After that, pass decoded frame planes into native C++ and implement measurable per-frame diagnostics:
 - luminance statistics
 - gradient/edge strength
 - local sharpness estimate

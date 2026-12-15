@@ -89,4 +89,27 @@ class LumaPlaneSamplerTest {
             cropLeft = 0, cropTop = 0, cropWidth = 3, cropHeight = 3
         )
     }
+
+    @Test
+    fun copiesFullResolutionWhenMaximumMatchesCrop() {
+        val values = ByteArray(5 * 4) { (it * 7).toByte() }
+        val result = LumaPlaneSampler.sample(
+            ByteBuffer.wrap(values), rowStride = 5, pixelStride = 1,
+            cropLeft = 0, cropTop = 0, cropWidth = 5, cropHeight = 4,
+            maxWidth = 5, maxHeight = 4
+        )
+        assertEquals(5, result.width)
+        assertEquals(4, result.height)
+        assertArrayEquals(values, result.pixels)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOversizedFullResolutionPlaneBeforeAllocation() {
+        LumaPlaneSampler.sample(
+            ByteBuffer.allocate(0), rowStride = 8192, pixelStride = 1,
+            cropLeft = 0, cropTop = 0, cropWidth = 4097, cropHeight = 4097,
+            maxWidth = 4097, maxHeight = 4097
+        )
+    }
+
 }
