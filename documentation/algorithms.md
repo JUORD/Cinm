@@ -2,78 +2,39 @@
 
 ## Implemented frame diagnostics
 
-For each decoded sample, the app downsamples the Y (luma) plane to at most 160x90 and sends only that small grayscale sample to native C++.
+The app downsamples each decoded Y (luma) plane to at most 160x90. It calculates mean luma, Laplacian variance, and mean gradient magnitude. These are diagnostic signals, not a standalone blur detector.
 
-The native analyzer currently calculates:
-- Mean luma: average brightness of the sampled image.
-- Laplacian variance: a focus/sharpness-related high-frequency measure.
-- Mean gradient magnitude: average local intensity change.
+## Motion analysis
 
-These are diagnostic signals, not a standalone motion-blur detector. Low Laplacian variance can also result from a naturally smooth scene, defocus, low resolution, noise reduction, or compression.
+A coarse native block matcher compares adjacent samples using 8x8 blocks, a four-pixel search radius, SAD, low-texture rejection, and best-versus-second-best uniqueness. It reports median displacement, matching error, valid blocks, and a valid-block ratio. The ratio is not calibrated probability.
 
-## Motion analysis — initial baseline implemented
+OpenCV Farneback dense flow calculates forward and backward flow at up to 160x90. The app reports median vectors, magnitude, high-motion fraction, forward/backward consistency, and valid pixel count. These measurements are diagnostics; they are not yet used for warping or output-frame synthesis.
 
-A coarse block-matching estimator now compares adjacent sampled luma frames:
-- 8x8 pixel blocks.
-- Search radius of 4 sampled pixels in each direction.
-- Sum of absolute differences (SAD) selects the best local displacement.
-- Rejects low-texture blocks and ambiguous matches using a best-versus-second-best uniqueness test.
-- Uses median displacement vectors to reduce the influence of outlier blocks.
-- Reports median horizontal/vertical displacement, median magnitude, mean matching error, valid block count, and a valid-block confidence ratio.
+## Blur analysis
 
-The confidence ratio is the fraction of sampled blocks that passed the current texture and match-quality filters. It is not a calibrated probability that the motion estimate is correct.
+Two advisory estimators run on sampled frames:
 
-This is a coarse motion diagnostic, not dense optical flow. Low-texture areas, repeated patterns, occlusions, camera motion, and large displacements can produce ambiguous vectors. The matching error must be considered alongside the estimated motion.
+1. Motion evidence fusion combines Farneback flow, spatial edge coherence/density, and softness measures. Its score is a heuristic agreement score, not a probability.
+2. Directional edge-spread estimation samples edge profiles in four gradient-normal orientations (0, 45, 90, 135 degrees), measures approximate 10%-to-90% transition widths, and compares perpendicular populations.
 
-## Farneback dense optical flow — first integration
+The directional estimator reports a candidate direction, excess edge-spread width, anisotropy ratio, and sample counts. Excess spread is not a recovered shutter duration or confirmed physical PSF length. Synthetic tests cover horizontal, vertical and diagonal box blur, approximately isotropic Gaussian-like softening, sharp-edge evidence, and invalid dimensions. They do not establish accuracy on natural footage, camera shake, rolling shutter, or mixed object/camera motion.
 
-The Android app now includes the official OpenCV 4.14.0 Android AAR from Maven Central. For adjacent sampled luma frames, the CPU Farneback implementation calculates forward and backward dense flow at the existing maximum 160x90 analysis size.
+## Single-frame deconvolution — experimental primitive
 
-Current reported measurements:
-- Median horizontal and vertical flow.
-- Median flow magnitude.
-- Percentage of valid pixels above the current high-motion threshold.
-- Forward/backward consistency percentage, using a warped reverse-flow check.
-- Number of valid pixels.
+DirectionalRichardsonLucy is an initial CPU-only Richardson-Lucy implementation for an assumed straight-line, uniform motion point-spread function (PSF). It accepts an 8-bit grayscale plane, a caller-supplied direction and kernel length, and a bounded iteration count (1–12). It uses bilinear sampling for non-axis-aligned directions, bounded correction ratios, relaxed updates, and output clamping.
 
-Forward/backward consistency is a diagnostic, not a complete occlusion mask or calibrated confidence probability. Flow is not yet used to deblur, warp, or synthesize output frames. The existing block matcher remains available as an independent baseline. If OpenCV cannot initialize or flow calculation fails, the dense-flow result is omitted rather than stopping basic decoding.
+Important limitations:
+- It is not connected to MediaCodec, the UI, or video export; it is an algorithm primitive only.
+- It requires a plausible PSF direction and length. The current edge-spread heuristic is not accurate enough to drive it automatically.
+- A wrong PSF can amplify noise and create ringing, halos, or false texture. Conservative updates do not eliminate these artifacts.
+- It is single-frame and cannot recover information that was never recorded.
+- Current JVM tests use a controlled synthetic step edge and compare interior mean absolute error. This is a smoke test, not a perceptual benchmark or proof of real-video improvement.
 
-## Motion and blur analysis — initial implementation
+Before production integration, validate the convolution/adjoint behavior for diagonal kernels, add noise-aware regularization and natural-image test clips, measure PSNR/SSIM and temporal artifacts, and profile actual devices. Multi-frame restoration must separately handle motion compensation and occlusions.
 
-The current pipeline reports two separate heuristic analyses for each sampled frame:
+## Resolution enhancement — planned
 
-1. **Motion evidence fusion:** combines adjacent-frame Farneback flow with spatial edge coherence/density and softness measures. Its score is a heuristic agreement score, not a probability.
-2. **Directional edge-spread estimation:** analyzes the current downsampled luma frame independently. It samples edge profiles in four gradient-normal orientations (0, 45, 90, and 135 degrees), measures approximate 10%-to-90% edge transition widths, and compares perpendicular orientation populations. It reports a directional-motion candidate only when both populations have enough samples and their median spread difference and anisotropy pass provisional thresholds.
-
-The directional estimator is now connected to the MediaCodec sample decoder and its result is displayed in the analysis screen. Reported values include the estimated direction, excess edge-spread width, anisotropy ratio, and sample counts. The excess spread is **not** a recovered physical shutter duration or a confirmed blur-kernel length.
-
-Synthetic JVM tests currently cover horizontal and vertical box blur, approximately isotropic Gaussian-like softening, sharp-edge evidence, and invalid dimensions. These tests validate controlled patterns only; they do not establish accuracy on natural video, diagonal blur, camera shake, rolling-shutter distortion, or mixed object/camera motion.
-
-Both analyses are advisory diagnostics. Edge geometry, directional textures, scene content, resampling, compression, noise reduction, defocus, and camera motion can bias them. A directional candidate does not prove that a long exposure caused the blur. Thresholds remain provisional and require a labeled real-video validation set before they can drive automatic restoration.
-
-## Initial motion-blur signal fusion — implemented, not calibrated
-
-A conservative Kotlin analyzer now combines three groups of signals on the downsampled luma frame:
-- Farneback motion evidence (median magnitude, high-motion pixel fraction, and forward/backward consistency).
-- Spatial gradient structure-tensor coherence and edge density.
-- Existing Laplacian variance and mean gradient as softness indicators.
-
-It reports one of: motion-blur candidate, soft/defocused image without sufficient motion evidence, or insufficient evidence. The current 40/35/25 score is a heuristic signal-agreement score, NOT a probability or calibrated confidence. Thresholds are provisional and resolution/content dependent. Camera motion, moving subjects, directional scene structure, low texture, compression and defocus can cause false positives or negatives. This analyzer does not modify pixels and is not yet a deblurring stage. Calibration requires labeled clips and controlled synthetic blur tests.
-
-## Deblurring — planned
-
-Candidate methods:
-- Wiener deconvolution.
-- Richardson-Lucy deconvolution with regularization and iteration limits.
-- Multi-frame fusion after motion compensation and occlusion checks.
-
-Fusion must reject inconsistent or occluded samples to limit ghosting. Temporal neighbors cannot guarantee recovery of detail lost during exposure.
-
-## Resolution — planned
-
-Initial methods: Lanczos and bicubic resampling, conservative unsharp masking, edge-aware sharpening, and noise-aware processing.
-
-Upscaling increases pixel dimensions; it does not guarantee new real detail.
+Initial candidates: Lanczos and bicubic resampling, conservative unsharp masking, edge-aware sharpening, and noise-aware processing. Upscaling changes pixel dimensions; it does not guarantee new real detail.
 
 ## Frame interpolation — planned
 
