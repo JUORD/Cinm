@@ -38,8 +38,8 @@ class Yuv420FrameProcessorTest {
             width = 5,
             height = 3,
             y = ByteArray(15) { (it * 10).toByte() },
-            u = byteArrayOf(0, 40, 80, 120, 160, 200).map { it.toByte() }.toByteArray(),
-            v = byteArrayOf(200, 160, 120, 80, 40, 0).map { it.toByte() }.toByteArray()
+            u = listOf(0, 40, 80, 120, 160, 200).map { it.toByte() }.toByteArray(),
+            v = listOf(200, 160, 120, 80, 40, 0).map { it.toByte() }.toByteArray()
         )
         val result = Yuv420FrameProcessor.process(
             4, 123_000L, input, LumaProcessingConfig(7, 5)
