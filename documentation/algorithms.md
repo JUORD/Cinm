@@ -29,11 +29,15 @@ LumaNoiseEstimator estimates additive luma noise from locally flat regions using
 
 ## Resolution and sharpening primitives — experimental, not connected
 
-LumaEnhancer provides two CPU-only luma resamplers: bicubic (Catmull-Rom) and Lanczos-3. It performs separable horizontal and vertical sampling, widens the reconstruction footprint for downscaling, clamps output to 8-bit range, and limits output allocation to 16,777,216 pixels. Resampling changes dimensions but cannot guarantee recovery of true missing detail.
+LumaEnhancer provides two CPU-only luma resamplers: bicubic (Catmull-Rom) and Lanczos-3. It performs separable horizontal and vertical sampling, widens the reconstruction footprint for downscaling, clamps output to 8-bit range, and limits output allocation to 16,777,216 pixels.
+
+The separable resize now chooses horizontal-first or vertical-first processing based on the smaller intermediate plane. Intermediate samples use FloatArray rather than DoubleArray, and the intermediate plane is independently limited to 16,777,216 pixels. This bounds the intermediate element storage to at most 64 MiB (excluding array/object overhead and the input/output buffers). Requests exceeding either pixel limit fail before allocating the intermediate or output. The selected pass order can change floating-point rounding slightly; both orders are covered by constant-field tests.
+
+Resampling changes dimensions but cannot guarantee recovery of true missing detail. The current implementation still allocates the complete input, intermediate plane, and output; it is not a streaming or tiled video-frame pipeline, and its memory budget must be profiled on target devices before production use.
 
 The same class provides a conservative 5-point unsharp-mask primitive with caller-supplied amount, noise threshold and edge threshold. It leaves image borders unchanged, and does not automatically estimate noise or adapt its parameters per scene. Sharpening can create halos and amplify compression artifacts; the thresholds are controls, not a learned or calibrated edge/noise classifier.
 
-JVM tests cover constant-field preservation, output dimensions/range, same-size copying, edge response, flat-field stability, zero-strength identity, and invalid inputs. These are algorithm unit tests only. Neither resampling nor sharpening is connected to MediaCodec, the UI, or export. Before integration, benchmark quality on natural reference images and profile CPU time and memory on target Android devices.
+JVM tests cover constant-field preservation for both pass orders, output dimensions/range, same-size copying, edge response, flat-field stability, zero-strength identity, output allocation limits, and invalid inputs. These are algorithm unit tests only. Neither resampling nor sharpening is connected to MediaCodec, the UI, or export. Before integration, benchmark quality on natural reference images and profile CPU time and memory on target Android devices.
 
 ## Frame interpolation — planned
 

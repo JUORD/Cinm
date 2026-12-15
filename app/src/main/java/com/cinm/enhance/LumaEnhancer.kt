@@ -14,6 +14,7 @@ enum class LumaResampling { BICUBIC, LANCZOS3 }
 /** CPU luma-only image primitives; experimental and not connected to video export. */
 object LumaEnhancer {
     private const val MAX_OUTPUT_PIXELS = 16_777_216L
+    private const val MAX_INTERMEDIATE_PIXELS = 16_777_216L
 
     fun resize(
         input: ByteArray,
@@ -25,33 +26,72 @@ object LumaEnhancer {
     ): ByteArray {
         validateInput(input, sourceWidth, sourceHeight)
         require(targetWidth > 0 && targetHeight > 0) { "Target dimensions must be positive" }
-        require(targetWidth.toLong() * targetHeight.toLong() <= MAX_OUTPUT_PIXELS) {
+        val outputPixels = targetWidth.toLong() * targetHeight.toLong()
+        require(outputPixels <= MAX_OUTPUT_PIXELS) {
             "Target image exceeds the safe output pixel limit"
         }
         if (targetWidth == sourceWidth && targetHeight == sourceHeight) return input.copyOf()
 
-        val horizontal = DoubleArray(targetWidth * sourceHeight)
-        val scaleX = sourceWidth.toDouble() / targetWidth
-        for (y in 0 until sourceHeight) {
-            val rowOffset = y * sourceWidth
-            val outOffset = y * targetWidth
-            for (x in 0 until targetWidth) {
-                val sourceX = (x + 0.5) * scaleX - 0.5
-                horizontal[outOffset + x] = sample(
-                    sourceWidth, sourceX, method, scaleX
-                ) { sx -> unsigned(input[rowOffset + sx]) }
-            }
+        // Pick the separable pass order with the smaller intermediate plane.
+        val horizontalFirstPixels = targetWidth.toLong() * sourceHeight.toLong()
+        val verticalFirstPixels = sourceWidth.toLong() * targetHeight.toLong()
+        val intermediatePixels = min(horizontalFirstPixels, verticalFirstPixels)
+        require(intermediatePixels <= MAX_INTERMEDIATE_PIXELS) {
+            "Resize intermediate exceeds the safe pixel limit"
         }
 
-        val output = ByteArray(targetWidth * targetHeight)
+        val output = ByteArray(outputPixels.toInt())
+        val scaleX = sourceWidth.toDouble() / targetWidth
         val scaleY = sourceHeight.toDouble() / targetHeight
-        for (y in 0 until targetHeight) {
-            val sourceY = (y + 0.5) * scaleY - 0.5
-            for (x in 0 until targetWidth) {
-                val value = sample(
-                    sourceHeight, sourceY, method, scaleY
-                ) { sy -> horizontal[sy * targetWidth + x] }
-                output[y * targetWidth + x] = value.roundToInt().coerceIn(0, 255).toByte()
+
+        if (horizontalFirstPixels <= verticalFirstPixels) {
+            // Horizontal pass: targetWidth x sourceHeight.
+            val intermediate = FloatArray(horizontalFirstPixels.toInt())
+            for (y in 0 until sourceHeight) {
+                val rowOffset = y * sourceWidth
+                val outOffset = y * targetWidth
+                for (x in 0 until targetWidth) {
+                    val sourceX = (x + 0.5) * scaleX - 0.5
+                    intermediate[outOffset + x] = sample(
+                        sourceWidth, sourceX, method, scaleX
+                    ) { sx -> unsigned(input[rowOffset + sx]) }.toFloat()
+                }
+            }
+
+            // Vertical pass writes the final output.
+            for (y in 0 until targetHeight) {
+                val sourceY = (y + 0.5) * scaleY - 0.5
+                val rowOffset = y * targetWidth
+                for (x in 0 until targetWidth) {
+                    val value = sample(
+                        sourceHeight, sourceY, method, scaleY
+                    ) { sy -> intermediate[sy * targetWidth + x].toDouble() }
+                    output[rowOffset + x] = value.roundToInt().coerceIn(0, 255).toByte()
+                }
+            }
+        } else {
+            // Vertical pass: sourceWidth x targetHeight.
+            val intermediate = FloatArray(verticalFirstPixels.toInt())
+            for (x in 0 until sourceWidth) {
+                for (y in 0 until targetHeight) {
+                    val sourceY = (y + 0.5) * scaleY - 0.5
+                    intermediate[y * sourceWidth + x] = sample(
+                        sourceHeight, sourceY, method, scaleY
+                    ) { sy -> unsigned(input[sy * sourceWidth + x]) }.toFloat()
+                }
+            }
+
+            // Horizontal pass writes the final output.
+            for (y in 0 until targetHeight) {
+                val rowOffset = y * targetWidth
+                val intermediateOffset = y * sourceWidth
+                for (x in 0 until targetWidth) {
+                    val sourceX = (x + 0.5) * scaleX - 0.5
+                    val value = sample(
+                        sourceWidth, sourceX, method, scaleX
+                    ) { sx -> intermediate[intermediateOffset + sx].toDouble() }
+                    output[rowOffset + x] = value.roundToInt().coerceIn(0, 255).toByte()
+                }
             }
         }
         return output
@@ -112,7 +152,6 @@ object LumaEnhancer {
         sourcePerOutput: Double,
         valueAt: (Int) -> Double
     ): Double {
-        // Anti-aliasing widens the low-pass reconstruction kernel only on downscale.
         val footprint = max(1.0, sourcePerOutput)
         val baseRadius = if (method == LumaResampling.BICUBIC) 2.0 else 3.0
         val radius = baseRadius * footprint

@@ -15,11 +15,20 @@ class LumaEnhancerTest {
     }
 
     @Test
-    fun bothResamplersPreserveConstantFields() {
+    fun bothResamplersPreserveConstantFieldsInHorizontalFirstPath() {
         val input = ByteArray(8 * 6) { 117.toByte() }
         for (method in LumaResampling.values()) {
             val output = LumaEnhancer.resize(input, 8, 6, 13, 11, method)
             assertTrue(output.all { (it.toInt() and 0xff) == 117 })
+        }
+    }
+
+    @Test
+    fun bothResamplersPreserveConstantFieldsInVerticalFirstPath() {
+        val input = ByteArray(6 * 8) { 93.toByte() }
+        for (method in LumaResampling.values()) {
+            val output = LumaEnhancer.resize(input, 6, 8, 11, 13, method)
+            assertTrue(output.all { (it.toInt() and 0xff) == 93 })
         }
     }
 
@@ -56,6 +65,11 @@ class LumaEnhancerTest {
     fun zeroSharpenAmountIsIdentity() {
         val input = ByteArray(7 * 7) { (it * 7).toByte() }
         assertArrayEquals(input, LumaEnhancer.sharpen(input, 7, 7, amount = 0.0))
+    }
+
+    @Test
+    fun rejectsOutputBeyondPixelLimitBeforeAllocation() {
+        expectFailure { LumaEnhancer.resize(byteArrayOf(42), 1, 1, 4097, 4097) }
     }
 
     @Test
