@@ -225,16 +225,18 @@ class LumaEnhancerTest {
     @Test
     fun verticalFirstTiledAdaptsToScratchBudgetAndRejectsImpossibleBudget() {
         val input = ByteArray(48 * 64) { (it * 29).toByte() }
-        val expected = LumaEnhancer.resize(input, 48, 64, 32, 64, LumaResampling.LANCZOS3)
+        // This geometry selects vertical-first in the reference implementation:
+        // sourceWidth * targetHeight < targetWidth * sourceHeight.
+        val expected = LumaEnhancer.resize(input, 48, 64, 64, 32, LumaResampling.LANCZOS3)
         val actual = LumaEnhancer.resizeVerticalFirstTiled(
-            input, 48, 64, 32, 64, LumaResampling.LANCZOS3,
-            tileWidth = 32, tileHeight = 64, maxScratchElements = 160L
+            input, 48, 64, 64, 32, LumaResampling.LANCZOS3,
+            tileWidth = 32, tileHeight = 32, maxScratchElements = 160L
         )
         assertArrayEquals(expected, actual)
         expectFailure {
             LumaEnhancer.resizeVerticalFirstTiled(
-                input, 48, 64, 32, 64, LumaResampling.LANCZOS3,
-                tileWidth = 32, tileHeight = 64, maxScratchElements = 1L
+                input, 48, 64, 64, 32, LumaResampling.LANCZOS3,
+                tileWidth = 32, tileHeight = 32, maxScratchElements = 1L
             )
         }
     }
