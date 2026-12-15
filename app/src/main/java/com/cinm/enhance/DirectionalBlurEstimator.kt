@@ -39,7 +39,7 @@ object DirectionalBlurEstimator {
     private const val ORIENTATION_COUNT = 4
     private const val RADIUS = 8
     private const val MIN_EDGE_CONTRAST = 28.0
-    private const val MIN_GRADIENT = 18.0
+    private const val MIN_GRADIENT = 8.0
     private const val MIN_SAMPLES_PER_AXIS = 8
     private const val MIN_ANISOTROPY = 1.35
     private const val MIN_EXCESS_SPREAD = 0.75

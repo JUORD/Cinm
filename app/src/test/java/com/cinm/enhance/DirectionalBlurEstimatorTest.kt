@@ -12,9 +12,9 @@ class DirectionalBlurEstimatorTest {
         return ByteArray(width * height) { index ->
             val x = index % width
             val y = index / width
-            val vertical = if (x >= width / 2) 210 else 35
-            val horizontal = if (y >= height / 2) 210 else 35
-            ((vertical + horizontal) / 2).toByte()
+            val right = x >= width / 2
+            val bottom = y >= height / 2
+            if (right xor bottom) 220.toByte() else 30.toByte()
         }
     }
 
