@@ -71,10 +71,12 @@ frame can safely be converted to display-ready SDR RGB.
 
 ## MediaCodec color metadata integration
 
-The YUV420 decoder now reads color standard, range, and transfer values from
-the negotiated decoder output format. For individual keys absent there, it
-falls back to the compressed input track format. It passes the resolved
-metadata alongside each decoded frame to the synchronous consumer callback.
+The YUV420 decoder reads color standard, range, and transfer values from
+the negotiated decoder output format, and refreshes the resolution whenever
+MediaCodec reports `INFO_OUTPUT_FORMAT_CHANGED`. For individual keys absent
+there, it falls back to the compressed input track format. It passes the
+current resolved metadata alongside each decoded frame to the synchronous
+consumer callback.
 Missing/unknown matrix or range values remain explicitly unresolved; callers
 must not invoke the RGB converter until they have a usable resolution and a
 separate policy for the transfer characteristic.

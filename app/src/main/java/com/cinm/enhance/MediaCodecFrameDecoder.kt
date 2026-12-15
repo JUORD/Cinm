@@ -249,18 +249,22 @@ class MediaCodecFrameDecoder(private val context: Context) {
             val decoderName = codec.name
             // Prefer the decoder's negotiated output color keys; fall back to
             // the compressed input format only when an output key is absent.
-            val outputFormat = codec.outputFormat
-            fun colorKey(key: String): Int? =
-                if (outputFormat.containsKey(key)) outputFormat.getInteger(key)
-                else if (inputFormat.containsKey(key)) inputFormat.getInteger(key)
-                else null
-            val colorResolution = YuvColorMetadataResolver.resolve(
-                YuvColorMetadata(
-                    colorStandard = colorKey(MediaFormat.KEY_COLOR_STANDARD),
-                    colorRange = colorKey(MediaFormat.KEY_COLOR_RANGE),
-                    colorTransfer = colorKey(MediaFormat.KEY_COLOR_TRANSFER)
+            // Re-resolve on INFO_OUTPUT_FORMAT_CHANGED because some decoders only
+            // publish their final color description after startup.
+            fun resolveColorResolution(outputFormat: MediaFormat): YuvColorResolution {
+                fun colorKey(key: String): Int? =
+                    if (outputFormat.containsKey(key)) outputFormat.getInteger(key)
+                    else if (inputFormat.containsKey(key)) inputFormat.getInteger(key)
+                    else null
+                return YuvColorMetadataResolver.resolve(
+                    YuvColorMetadata(
+                        colorStandard = colorKey(MediaFormat.KEY_COLOR_STANDARD),
+                        colorRange = colorKey(MediaFormat.KEY_COLOR_RANGE),
+                        colorTransfer = colorKey(MediaFormat.KEY_COLOR_TRANSFER)
+                    )
                 )
-            )
+            }
+            var colorResolution = resolveColorResolution(codec.outputFormat)
             val info = MediaCodec.BufferInfo()
             var framesDecoded = 0
             var inputEos = false
@@ -346,7 +350,7 @@ class MediaCodecFrameDecoder(private val context: Context) {
                         }
                     }
                     outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        // Decoder output format can change after startup.
+                        colorResolution = resolveColorResolution(codec.outputFormat)
                     }
                 }
             }
