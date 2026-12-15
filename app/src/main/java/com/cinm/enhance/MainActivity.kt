@@ -189,6 +189,21 @@ class MainActivity : Activity() {
                         } else {
                             appendLine("  Motion estimate: يحتاج فريماً سابقاً للمقارنة.")
                         }
+                        frame.blurAssessment?.let { blur ->
+                            appendLine(
+                                "  Blur analysis: " + when (blur.classification) {
+                                    BlurSignalClass.MOTION_BLUR_CANDIDATE -> "مرشح لضبابية الحركة"
+                                    BlurSignalClass.SOFT_IMAGE_NO_MOTION_EVIDENCE -> "صورة ناعمة/خارج التركيز دون دليل حركة كافٍ"
+                                    BlurSignalClass.INSUFFICIENT_EVIDENCE -> "أدلة غير كافية للتصنيف"
+                                } + " | heuristic score=" + blur.heuristicScore + "/100"
+                            )
+                            appendLine(
+                                "  Edge coherence=" +
+                                    String.format(Locale.US, "%.2f", blur.edgeCoherence) +
+                                    " | edge density=" +
+                                    String.format(Locale.US, "%.1f%%", blur.edgeDensityPercent)
+                            )
+                        }
                         frame.denseFlow?.let { flow ->
                             appendLine(
                                 "  Farneback dense flow: median dx=" +

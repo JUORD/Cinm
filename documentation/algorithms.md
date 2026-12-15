@@ -49,6 +49,15 @@ Candidate methods:
 
 A long edge or color streak is not proof of motion blur. The classifier must consider local motion, edge orientation, texture, compression artifacts, and camera motion.
 
+## Initial motion-blur signal fusion — implemented, not calibrated
+
+A conservative Kotlin analyzer now combines three groups of signals on the downsampled luma frame:
+- Farneback motion evidence (median magnitude, high-motion pixel fraction, and forward/backward consistency).
+- Spatial gradient structure-tensor coherence and edge density.
+- Existing Laplacian variance and mean gradient as softness indicators.
+
+It reports one of: motion-blur candidate, soft/defocused image without sufficient motion evidence, or insufficient evidence. The current 40/35/25 score is a heuristic signal-agreement score, NOT a probability or calibrated confidence. Thresholds are provisional and resolution/content dependent. Camera motion, moving subjects, directional scene structure, low texture, compression and defocus can cause false positives or negatives. This analyzer does not modify pixels and is not yet a deblurring stage. Calibration requires labeled clips and controlled synthetic blur tests.
+
 ## Deblurring — planned
 
 Candidate methods:
