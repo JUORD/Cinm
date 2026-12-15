@@ -1,8 +1,9 @@
 # Video export foundation
 
-The export pipeline is not implemented yet. The current decoder and YUV420
-processing runner can deliver one processed frame at a time, but there is no
-MediaCodec encoder, MediaMuxer, audio passthrough, or playable-file export.
+The export foundation includes codec-independent validation, encoder
+capability inspection, explicit input-adapter selection, a flexible YUV420
+MediaCodec input adapter, and a bounded encoder session that drains encoded
+samples. A complete playable-file export is still not implemented.
 
 ## Codec-independent export request
 
@@ -17,6 +18,43 @@ codec, dimensions, bitrate, profile, level, or input color format. The encoder
 stage must query and validate those capabilities and report unsupported
 requests explicitly.
 
+## Encoder input selection
+
+`EncoderInputAdapterRegistry` lists only implemented input writers.
+`EncoderInputFormatPolicy` selects an adapter only when its exact color format
+is advertised by the selected codec and the codec snapshot confirms the
+requested size and frame rate. CINM currently registers the flexible
+YUV420_888 Image-plane writer. Runtime input Image availability and plane
+compatibility are checked for each queued frame.
+
+## MediaCodec encoder session
+
+`MediaCodecVideoEncoderSession.create` validates the capability snapshot,
+selects the concrete adapter, creates the named encoder, configures bitrate,
+frame rate, I-frame interval, dimensions, and input color format, then starts
+the codec.
+
+The session is single-thread-confined. `queueFrame` obtains an available
+input index and writes one processed YUV420 frame. If no input slot is ready,
+it returns false without consuming the source timestamp. Source presentation
+timestamps are preserved when strictly increasing; duplicates or regressions
+are advanced by one nominal frame duration. Input EOS is signaled separately.
+
+`drain` dequeues at most one output event per call. On
+`INFO_OUTPUT_FORMAT_CHANGED`, the caller receives the encoder output format;
+this includes codec-specific data needed by a muxer. For each non-empty output
+buffer, CINM copies only the reported offset/size range before releasing the
+MediaCodec buffer, and forwards the presentation timestamp and flags. The
+caller must add the muxer track and start the muxer after receiving the output
+format, then write encoded samples. The caller must continue draining until
+output EOS is observed.
+
+The session owns and releases the codec. It does not own a file descriptor or
+muxer, does not mux audio, and does not create a playable file. Call
+`close` on every terminal path. If input Image writing fails after an input
+index is dequeued, the session is closed; that outstanding input index must
+not be reused.
+
 ## Presentation timestamps
 
 `ExportTimestampSequencer` preserves source presentation timestamps whenever
@@ -28,19 +66,14 @@ This is a defensive encoder-input policy, not a frame-rate converter. It does
 not synthesize or drop frames, infer variable frame rate, or change the
 decoder's source timestamps.
 
-## Required next stages
+## Remaining export stages
 
-1. Query encoder capabilities and negotiate a supported input format, size,
-   bitrate mode, profile/level, and color description.
-2. Implement bounded YUV420 input writing with explicit plane strides and
-   chroma layout handling.
-3. Drain encoded output and wait for the encoder output-format change before
-   starting MediaMuxer.
-4. Preserve encoded presentation timestamps and mux the video track.
-5. Add optional audio-track passthrough with independent extractor timing,
+1. Connect the streaming decoder/processor runner to this encoder session.
+2. Add MediaMuxer track creation and encoded video sample writing.
+3. Add optional audio-track passthrough with independent extractor timing,
    track selection, and correct muxer startup ordering.
-6. Define cancellation, partial-file cleanup, and finalization semantics.
-7. Validate on physical devices and codecs; JVM tests cannot validate vendor
+4. Define cancellation, partial-file cleanup, and finalization semantics.
+5. Validate on physical devices and codecs; JVM tests cannot validate vendor
    MediaCodec behavior.
 
 HDR remains unsupported by the current processing path. The decoder preserves
