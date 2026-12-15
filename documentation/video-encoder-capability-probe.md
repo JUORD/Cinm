@@ -1,21 +1,55 @@
-# Flexible YUV420 encoder Image-plane writer
+# Flexible YUV420 encoder Image-plane input
 
-`Yuv420ImagePlaneWriter` copies a canonical planar Y/U/V frame into three
-writable encoder input Image planes. It is designed for a MediaCodec encoder
-configured with `COLOR_FormatYUV420Flexible`, where the actual plane buffers,
-row strides, and pixel strides are obtained from `Image.Plane`.
+CINM now has a MediaCodec adapter that connects the tested
+`Yuv420ImagePlaneWriter` to an actual dequeued encoder input buffer:
+`MediaCodecYuv420ImageInputAdapter`.
 
-The writer:
-- validates all three planes before writing any samples;
-- uses each plane's current buffer position, row stride, and pixel stride;
-- supports odd luma dimensions and ceil-divided chroma dimensions;
-- handles interleaved chroma views when U/V plane buffers expose pixel stride 2;
-- preserves ByteBuffer positions and writes without a frame-sized allocation;
-- rejects read-only, undersized, or internally inconsistent plane layouts.
+## Contract
 
-This is a tested plane-copy primitive, not yet a MediaCodec encoder adapter.
-No codec is configured or started, no input Image is dequeued, and no encoded
-output is produced. A runtime adapter must still verify that the configured
-encoder actually accepts flexible YUV420 input and returns a writable
-`getInputImage(index)` with matching dimensions. Device/vendor behavior must
-be validated on physical hardware before enabling export.
+The caller must:
+1. Configure the selected encoder in ByteBuffer mode with
+   `COLOR_FormatYUV420Flexible`.
+2. Start the codec.
+3. Obtain an input index from `dequeueInputBuffer()` or
+   `onInputBufferAvailable()`.
+4. Call `queueFrame(codec, inputIndex, frame, presentationTimeUs, flags)`.
+
+The adapter then:
+- obtains the writable input image using `getInputImage(inputIndex)`;
+- rejects a null image, any format other than `YUV_420_888`, mismatched
+  dimensions, or a plane count other than three;
+- maps each Android `Image.Plane` buffer, row stride, and pixel stride to
+  the tested plane writer without inferring memory layout;
+- obtains `getInputBuffer(inputIndex)` after writing to retrieve the full
+  input-buffer capacity, then queues that full capacity with the requested
+  timestamp and flags.
+
+Calling `getInputBuffer()` invalidates the Image previously returned for
+that input index. CINM does not access the Image after that call. This
+ordering and the full-capacity queue size follow the Android Compatibility
+Test Suite's flexible-YUV encoder path.
+
+If image validation or plane writing fails, the input index is not queued.
+The caller must abort and release that encoder instance; it must not reuse
+the outstanding input index. The adapter does not configure, start, stop, or
+release the codec, drain encoded output, create a muxer, preserve audio, or
+write an export file.
+
+## Selection and limits
+
+Register `MediaCodecYuv420ImageInputAdapter.descriptor` with
+`EncoderInputFormatPolicy` only when the codec snapshot advertises the
+matching flexible YUV420 color format. A capability advertisement is not a
+runtime guarantee: a null or incompatible input Image is a hard rejection
+for that encoder instance.
+
+The existing writer validates all three planes before copying, honors
+independent row/pixel strides and buffer positions, and supports odd frame
+dimensions. The adapter requires the encoder Image dimensions to exactly
+match the processed frame dimensions.
+
+This is the first MediaCodec input bridge, not a complete export pipeline.
+Encoded-output draining, output-format/CSD handling, MediaMuxer integration,
+audio passthrough, cancellation, partial-file cleanup, and physical-device
+validation remain outstanding. CI verifies compilation and JVM tests only;
+it does not establish that a particular vendor codec accepts this path.
