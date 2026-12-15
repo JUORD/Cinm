@@ -81,6 +81,53 @@ class LumaEnhancerTest {
         expectFailure { LumaEnhancer.sharpen(ByteArray(4), 2, 2, noiseSigma = -1.0) }
     }
 
+
+    @Test
+    fun downscalingCheckerboardSuppressesHighFrequencyPattern() {
+        val input = ByteArray(64 * 64) { index ->
+            val x = index % 64
+            val y = index / 64
+            if ((x + y) % 2 == 0) 0.toByte() else 255.toByte()
+        }
+        for (method in LumaResampling.values()) {
+            val output = LumaEnhancer.resize(input, 64, 64, 8, 8, method)
+            val mean = output.map { it.toInt() and 0xff }.average()
+            assertTrue("$method mean=$mean", kotlin.math.abs(mean - 127.5) <= 1.0)
+            assertTrue(output.all { (it.toInt() and 0xff) in 120..135 })
+        }
+    }
+
+    @Test
+    fun resizePreservesBlackAndWhiteConstantFieldsAtImageBoundaries() {
+        for (value in listOf(0, 255)) {
+            val input = ByteArray(17 * 13) { value.toByte() }
+            for (method in LumaResampling.values()) {
+                val enlarged = LumaEnhancer.resize(input, 17, 13, 29, 21, method)
+                val reduced = LumaEnhancer.resize(input, 17, 13, 5, 3, method)
+                assertTrue(enlarged.all { (it.toInt() and 0xff) == value })
+                assertTrue(reduced.all { (it.toInt() and 0xff) == value })
+            }
+        }
+    }
+
+    @Test
+    fun centeredImpulseRemainsApproximatelySymmetricAfterResize() {
+        val input = ByteArray(9 * 9)
+        input[4 * 9 + 4] = 255.toByte()
+        for (method in LumaResampling.values()) {
+            val output = LumaEnhancer.resize(input, 9, 9, 17, 17, method)
+            for (y in 0 until 17) {
+                for (x in 0 until 17) {
+                    val value = output[y * 17 + x].toInt() and 0xff
+                    val horizontal = output[y * 17 + (16 - x)].toInt() and 0xff
+                    val vertical = output[(16 - y) * 17 + x].toInt() and 0xff
+                    assertTrue("$method horizontal symmetry at ($x,$y)", kotlin.math.abs(value - horizontal) <= 1)
+                    assertTrue("$method vertical symmetry at ($x,$y)", kotlin.math.abs(value - vertical) <= 1)
+                }
+            }
+        }
+    }
+
     private fun expectFailure(block: () -> Unit) {
         try {
             block()

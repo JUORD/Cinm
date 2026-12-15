@@ -46,3 +46,6 @@ Candidate methods: dense optical flow, forward/backward warping, occlusion handl
 ## Quality evaluation
 
 Use PSNR and SSIM where a reference exists, plus temporal consistency, edge preservation, artifact rate, processing time, peak memory, and thermal behavior.
+
+
+Additional synthetic frequency/geometry checks cover checkerboard anti-aliasing during strong downscaling, black/white constant-field behavior at borders, and approximate symmetry of a centered impulse response for both resamplers. These tests probe sampling behavior and boundary handling; they do not replace evaluation on natural reference images or device profiling.
