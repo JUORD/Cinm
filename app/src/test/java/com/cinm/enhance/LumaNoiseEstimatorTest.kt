@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sqrt
@@ -35,7 +36,7 @@ class LumaNoiseEstimatorTest {
         assertEquals(NoiseEstimateStatus.ESTIMATED, result.status)
         assertNotNull(result.sigma)
         assertTrue("Expected enough flat samples", result.sampleCount >= 64)
-        assertTrue("Estimated sigma was ${result.sigma}", kotlin.math.abs(result.sigma!! - 4.0) < 1.4)
+        assertTrue("Estimated sigma was ${result.sigma}", abs(result.sigma!! - 4.0) < 1.4)
         assertTrue(result.confidence > 0.0 && result.confidence <= 1.0)
     }
 
@@ -60,7 +61,33 @@ class LumaNoiseEstimatorTest {
 
         assertEquals(NoiseEstimateStatus.ESTIMATED, result.status)
         assertEquals(0.0, result.sigma!!, 1e-9)
-        assertTrue("Edge pixels should be rejected", result.sampleCount > 0)
+        assertTrue("Flat areas should remain available as samples", result.sampleCount > 0)
+    }
+
+    @Test
+    fun texturedHalfDoesNotDominateNoiseEstimateFromFlatHalf() {
+        val width = 128
+        val height = 96
+        val random = Random(73L)
+        val image = ByteArray(width * height)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val value = if (x < width / 2) {
+                    val u1 = random.nextDouble().coerceAtLeast(1e-12)
+                    val u2 = random.nextDouble()
+                    val gaussian = sqrt(-2.0 * ln(u1)) * cos(2.0 * Math.PI * u2)
+                    128.0 + gaussian * 3.5
+                } else {
+                    if (((x / 2) + (y / 2)) % 2 == 0) 55.0 else 201.0
+                }
+                image[y * width + x] = value.toInt().coerceIn(0, 255).toByte()
+            }
+        }
+
+        val result = LumaNoiseEstimator.estimate(image, width, height)
+        assertEquals(NoiseEstimateStatus.ESTIMATED, result.status)
+        assertTrue("Expected accepted samples from the flat half", result.sampleCount >= 64)
+        assertTrue("Textured region biased sigma: ${result.sigma}", abs(result.sigma!! - 3.5) < 1.5)
     }
 
     @Test
