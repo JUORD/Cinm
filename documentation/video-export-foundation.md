@@ -1,7 +1,8 @@
 # Video export foundation
 
-CINM now has the codec and muxer primitives plus a bounded payload interleaver.
-A complete end-to-end audio/video export coordinator is still not implemented.
+CINM has codec and muxer primitives, a bounded payload interleaver, and a
+pure completion gate. A complete end-to-end Android audio/video export
+coordinator is still not implemented.
 
 ## Codec-independent export request
 
@@ -97,12 +98,27 @@ safely advanced; marking a stream ended removes that lookahead requirement.
 Equal timestamps are resolved video-first. The buffer is single-thread-confined
 and does not own codecs, extractors, or the muxer.
 
+## Export completion gate
+
+`VideoExportCompletionGate` is a pure, single-thread-confined lifecycle
+validator for the future Android coordinator. It requires the video output
+format, every selected audio format, muxer startup, at least one decoded and
+queued video frame, decoder EOS, encoder input EOS, encoder output EOS, and
+audio EOS when audio is selected. It also refuses finalization while either
+track still has a pending sample, or after cancellation/failure.
+
+The gate does not replace checking Android return values. The coordinator must
+report a milestone only after the corresponding platform operation succeeds.
+In particular, a decode report that stops at a frame limit without the actual
+decoder EOS flag must not be treated as a complete source.
+
 ## Remaining export stages
 
 1. Build the Android orchestration layer that feeds processed frames to the
    encoder while draining output and handling input backpressure.
 2. Coordinate audio extraction, encoder output, format registration, muxer
-   startup, and globally ordered writes using the bounded sample buffer.
+   startup, and globally ordered writes using the bounded sample buffer and
+   completion gate.
 3. Add cancellation, decoder EOS validation, partial-file cleanup, and
    deterministic resource ownership.
 4. Validate supported audio MIME types and real MediaCodec behavior on
