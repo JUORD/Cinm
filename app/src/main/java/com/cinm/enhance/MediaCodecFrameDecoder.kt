@@ -63,7 +63,10 @@ private data class LumaDiagnostics(
  * Images are sampled and closed immediately; the whole video is never retained in RAM.
  */
 class MediaCodecFrameDecoder(private val context: Context) {
-
+    companion object {
+        /** 5,000 idle iterations at 10 ms dequeue timeouts bound a stalled decoder. */
+        private const val MAX_CONSECUTIVE_STALLS = 5_000
+    }
 
     /**
      * Streams full-resolution luma frames to the caller without retaining a frame list.
@@ -132,6 +135,7 @@ class MediaCodecFrameDecoder(private val context: Context) {
                 val outputIndex = codec.dequeueOutputBuffer(info, 10_000)
                 when {
                     outputIndex >= 0 -> {
+                        madeProgress = true
                         try {
                             if (info.size > 0) {
                                 val image = codec.getOutputImage(outputIndex)
@@ -218,10 +222,10 @@ class MediaCodecFrameDecoder(private val context: Context) {
      */
     fun decodeYuv420Frames(
         uri: Uri,
-        maxFrames: Int = 300,
+        maxFrames: Int = Int.MAX_VALUE,
         onFrame: (DecodedYuvVideoFrame, YuvColorResolution) -> Unit
     ): YuvDecodeReport {
-        require(maxFrames in 1..10_000) { "maxFrames must be between 1 and 10000" }
+        require(maxFrames > 0) { "maxFrames must be positive" }
 
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
@@ -269,10 +273,10 @@ class MediaCodecFrameDecoder(private val context: Context) {
             var framesDecoded = 0
             var inputEos = false
             var outputEos = false
-            var iterations = 0
+            var consecutiveStalls = 0
 
-            while (!outputEos && framesDecoded < maxFrames && iterations < 100_000) {
-                iterations++
+            while (!outputEos && framesDecoded < maxFrames) {
+                var madeProgress = false
                 if (!inputEos) {
                     val inputIndex = codec.dequeueInputBuffer(10_000)
                     if (inputIndex >= 0) {
@@ -289,6 +293,7 @@ class MediaCodecFrameDecoder(private val context: Context) {
                             codec.queueInputBuffer(inputIndex, 0, sampleSize, pts, extractor.sampleFlags)
                             extractor.advance()
                         }
+                        madeProgress = true
                     }
                 }
 
@@ -351,11 +356,15 @@ class MediaCodecFrameDecoder(private val context: Context) {
                     }
                     outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         colorResolution = resolveColorResolution(codec.outputFormat)
+                        madeProgress = true
                     }
                 }
-            }
-            if (iterations >= 100_000 && framesDecoded == 0) {
-                throw IOException("Decoder did not produce a YUV420 frame")
+                consecutiveStalls = if (madeProgress) 0 else consecutiveStalls + 1
+                if (consecutiveStalls >= MAX_CONSECUTIVE_STALLS) {
+                    throw IOException(
+                        "Decoder made no progress for too long before reaching YUV420 end-of-stream"
+                    )
+                }
             }
             return YuvDecodeReport(decoderName, mime, framesDecoded, outputEos)
         } finally {
