@@ -135,7 +135,6 @@ class MediaCodecFrameDecoder(private val context: Context) {
                 val outputIndex = codec.dequeueOutputBuffer(info, 10_000)
                 when {
                     outputIndex >= 0 -> {
-                        madeProgress = true
                         try {
                             if (info.size > 0) {
                                 val image = codec.getOutputImage(outputIndex)
@@ -300,6 +299,7 @@ class MediaCodecFrameDecoder(private val context: Context) {
                 val outputIndex = codec.dequeueOutputBuffer(info, 10_000)
                 when {
                     outputIndex >= 0 -> {
+                        madeProgress = true
                         try {
                             if (info.size > 0) {
                                 val image = codec.getOutputImage(outputIndex)
