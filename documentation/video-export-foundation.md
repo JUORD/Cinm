@@ -56,11 +56,11 @@ closed; that outstanding input index must not be reused.
 
 `MediaMuxerVideoTrackWriter` creates an MPEG-4 container at the requested
 output path. Register the video format received after encoder
-`INFO_OUTPUT_FORMAT_CHANGED` with `addVideoTrack`. If the source contains an
-audio track, register its extractor format with `addAudioTrack` as well.
-Call `start` only after every desired track has been registered; Android
-`MediaMuxer` does not allow adding tracks after startup. Video is mandatory
-and audio is optional.
+`INFO_OUTPUT_FORMAT_CHANGED` with `addVideoTrack`. If the source contains a
+supported AAC audio track, register its extractor format with `addAudioTrack`
+as well. Call `start` only after every desired track has been registered;
+Android `MediaMuxer` does not allow adding tracks after startup. Video is
+mandatory and audio is optional.
 
 Write encoded video samples with `writeVideoSample` and compressed source
 audio samples with `writeAudioSample`. Both preserve supplied presentation
@@ -69,11 +69,19 @@ key-frame flag is forwarded to the muxer.
 
 ## Compressed source audio reader
 
-`MediaExtractorAudioTrackReader` selects the first source audio track and
-exposes its `MediaFormat` for muxer registration. `readNext` copies one
-compressed access unit at a time, returns its source presentation timestamp,
-and advances the extractor. It does not decode or re-encode audio, so the
-source audio codec must be supported by the target MP4 muxer.
+Use `MediaExtractorAudioTrackReader.openIfSupported(context, uri)` to probe
+the source audio track. It returns one of three explicit outcomes:
+`NoAudioTrack` (normal silent-video case), `Ready(reader)` (AAC passthrough
+reader; caller must close it), or `Unsupported(reason)` (audio exists but
+cannot safely be copied into the MP4 output). Unsupported audio is never
+silently dropped. The factory owns the probe extractor on every path; ownership
+transfers to the returned reader only for `Ready`.
+
+The reader exposes the source `MediaFormat` for muxer registration.
+`readNext` copies one compressed access unit at a time, returns its original
+source presentation timestamp, and advances the extractor. It does not decode
+or re-encode audio. Only `audio/mp4a-latm` is currently allowed by the
+passthrough policy; other codecs are explicitly unsupported.
 
 The sample buffer is bounded (16 MiB maximum by default). The reader uses
 `KEY_MAX_INPUT_SIZE` when present and otherwise uses a 1 MiB initial bound.
@@ -121,8 +129,8 @@ decoder EOS flag must not be treated as a complete source.
    completion gate.
 3. Add cancellation, decoder EOS validation, partial-file cleanup, and
    deterministic resource ownership.
-4. Validate supported audio MIME types and real MediaCodec behavior on
-   physical devices; JVM tests cannot validate vendor codec behavior.
+4. Validate AAC passthrough and real MediaCodec behavior on physical devices;
+   JVM tests cannot validate vendor codec behavior.
 
 HDR remains unsupported by the current processing path. The decoder preserves
 the transfer characteristic but does not perform transfer conversion, HDR
